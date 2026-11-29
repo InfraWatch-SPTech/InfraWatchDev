@@ -127,4 +127,20 @@ async function lerGold(idEmpresa) {
     return gold;
 }
 
-module.exports = { buscarAcesso: buscarAcesso, buscarServidores: buscarServidores, lerGold: lerGold };
+function buscarServidorRelatorio(idEmpresa, idServidor) {
+    return database.executar(`
+        SELECT eq.idEquipamento, eq.nome, emp.nome AS nomeEmpresa
+        FROM equipamento eq
+        JOIN empresa emp ON emp.idEmpresa = eq.fkEmpresa
+        WHERE eq.fkEmpresa = ?
+          AND eq.idEquipamento = ?
+          AND eq.tipo = 'Servidor';
+    `, [idEmpresa, idServidor]);
+}
+
+module.exports = {
+    buscarAcesso: buscarAcesso,
+    buscarServidores: buscarServidores,
+    lerGold: lerGold,
+    buscarServidorRelatorio: buscarServidorRelatorio
+};

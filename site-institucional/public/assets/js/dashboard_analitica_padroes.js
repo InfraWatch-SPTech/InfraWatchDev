@@ -1,6 +1,6 @@
 
 var cores = { cpu: '#5178F9', ram: '#6FE0FF', disco: '#F5C542', rede: '#B48CFF' };
-var medidaComparacao = 'critico';
+var abaComparacao = 'kpis';
 var contextoFiltros = '';
 var escolhasManuais = {};
 var NOMES_CURTOS = { almoco: 'Almoço', jantar: 'Jantar', quinto_dia_util: '5º dia útil', feriado: 'Feriados', fim_semana: 'Fim de semana' };
@@ -59,12 +59,81 @@ function preencherSelect(id, opcoes, valorPadrao) {
     select.value = valorPadrao !== undefined ? valorPadrao : existeAnterior ? anterior : select.value;
 }
 
+async function carregarRelatorio(idServidor) {
+    var consulta = consultaAtual;
+
+    elemento('relatorio_nome').hidden = true;
+    elemento('relatorio_downloads').hidden = true;
+    elemento('relatorio_pdf').removeAttribute('href');
+    elemento('relatorio_csv').removeAttribute('href');
+
+    texto('relatorio_status', 'Consultando último relatório…');
+
+    try {
+        var url = '/dashboard_analitica_padroes/relatorios?servidor=' +
+            encodeURIComponent(idServidor);
+
+        var resposta = await fetch(url, {
+            cache: 'no-store',
+            credentials: 'same-origin'
+        });
+
+        if (consulta !== consultaAtual) return;
+
+        if (resposta.status === 401) {
+            window.location.href = './login.html';
+            return;
+        }
+
+        var json = await resposta.json();
+
+        if (consulta !== consultaAtual) return;
+
+        if (!resposta.ok) {
+            throw new Error(json.erro || 'Falha ao consultar o relatório.');
+        }
+
+        if (!json.disponivel) {
+            texto('relatorio_status', 'Nenhum relatório disponível.');
+            return;
+        }
+
+        var relatorio = json.relatorio;
+        var partes = relatorio.data_geracao.split('-');
+        var data = partes[2] + '/' + partes[1] + '/' + partes[0];
+
+        texto('relatorio_nome', relatorio.nome);
+        elemento('relatorio_nome').hidden = false;
+
+        texto(
+            'relatorio_status',
+            'Gerado em ' + data + ' · Janela própria de 7 dias.'
+        );
+
+        elemento('relatorio_pdf').href = relatorio.pdf.download;
+        elemento('relatorio_csv').href = relatorio.csv.download;
+        elemento('relatorio_downloads').hidden = false;
+    } catch (erro) {
+        if (consulta !== consultaAtual) return;
+
+        texto(
+            'relatorio_status',
+            'Não foi possível consultar o relatório. Tente atualizar os dados.'
+        );
+    }
+}
+
 // ============================================================
 // 1. BUSCA DOS DADOS NA API
 // ============================================================
 async function carregarDados() {
     var consulta = ++consultaAtual;
     var solicitado = elemento('servidor').value;
+    elemento('relatorio_nome').hidden = true;
+    elemento('relatorio_downloads').hidden = true;
+    elemento('relatorio_pdf').removeAttribute('href');
+    elemento('relatorio_csv').removeAttribute('href');
+    texto('relatorio_status', 'Aguardando os dados do servidor…');
     elemento('atualizar_dados').disabled = true;
     texto('estado_dados', 'Carregando servidor selecionado…');
     try {
@@ -88,6 +157,7 @@ async function carregarDados() {
         elemento('erro').hidden = true;
         dados = json;
         atualizarDashboard();
+        carregarRelatorio(dados.servidor.id);
     } catch (erro) {
         if (consulta !== consultaAtual) return;
         mostrarErro('Erro ao carregar os dados: ' + erro.message);
@@ -112,6 +182,7 @@ function atualizarDashboard() {
     var opcoes = servidor.componentes.map(function (c) { return { valor: c, texto: nome(c) }; });
     preencherSelect('componente_horario', opcoes, escolhasManuais['componente_horario'] ? undefined : dados.padrao.componente);
     preencherSelect('componente_calor', opcoes, escolhasManuais['componente_calor'] ? undefined : dados.padrao.componente);
+    preencherSelect('componente_entradas', opcoes, escolhasManuais['componente_entradas'] ? undefined : dados.padrao.componente);
     preencherSelect('componente_ranking', [{ valor: 'todos', texto: 'Comparar todos' }].concat(opcoes), 'todos');
     var opcoesProcessos = [{ valor: 'cpu', texto: nome('cpu') }, { valor: 'ram', texto: nome('ram') }];
     preencherSelect('componente_lider', opcoesProcessos, escolhasManuais['componente_lider'] ? undefined : dados.padrao.processo);
@@ -379,48 +450,232 @@ function atualizarCalor() {
     }, true);
 }
 
-// Evolução do MESMO servidor: janela selecionada vs imediatamente anterior.
-function atualizarComparacao() {
-    var p = dados.comparacao;
-    var critico = medidaComparacao === 'critico';
-    var atual = critico ? p.atual.critico_percentual : p.atual[medidaComparacao];
-    var anterior = critico ? p.anterior.critico_percentual : p.anterior[medidaComparacao];
-    var unidade = critico ? '%' : ' p.p.';
-    texto('comparacao_resumo', 'Mesmo servidor · ' + dados.periodo.dias + ' dias selecionados vs ' + dados.periodo.dias + ' dias anteriores');
-    var opcoes = opcoesBase(critico ? 'Tempo monitorado em crítico (%)' : 'Desvio padrão (p.p.)');
-    opcoes.plugins.legend.display = false;
-    opcoes.scales.x.min = 0;
-    opcoes.layout = { padding: { right: 116 } };
-    opcoes.plugins.tooltip = {
-        callbacks: {
-            label: function (ctx) {
-                var r = ctx.dataIndex === 0 ? p.atual : p.anterior;
-                return ctx.raw === null ? 'Sem dados' : numero(ctx.raw) + unidade + (critico ? ' · ' + duracao(r.critico_minutos) : '');
+// Comparação direta das mesmas KPIs, com os mesmos filtros do topo.
+function diferencaComparacao(atual, anterior) {
+    return Math.round((atual - anterior) * 10) / 10;
+}
+
+function sinalComparacao(diferenca) {
+    return { classe: diferenca > 0 ? 'aumento' : diferenca < 0 ? 'reducao' : 'neutro',
+        texto: diferenca === 0 ? 'Sem alteração' : (diferenca > 0 ? '↑ ' : '↓ ') + numero(Math.abs(diferenca)) + ' p.p.' };
+}
+
+function inserirLinhaKpi(titulo, contexto, anterior, atual, sinal) {
+    var linha = document.createElement('article');
+    linha.className = 'comparacao_kpi';
+    var topo = document.createElement('header');
+    var h = document.createElement('h3');
+    h.textContent = titulo;
+    topo.appendChild(h);
+    var selo = document.createElement('span');
+    selo.className = 'sinal_comparacao ' + sinal.classe;
+    selo.textContent = sinal.texto;
+    topo.appendChild(selo);
+    linha.appendChild(topo);
+    if (contexto) {
+        var contextoLinha = document.createElement('small');
+        contextoLinha.className = 'comparacao_contexto';
+        contextoLinha.textContent = contexto;
+        linha.appendChild(contextoLinha);
+    }
+    var valores = document.createElement('div');
+    valores.className = 'comparacao_valores';
+    [anterior, atual].forEach(function (itens, indice) {
+        if (indice === 1) {
+            var seta = document.createElement('span');
+            seta.className = 'comparacao_seta';
+            seta.textContent = '→';
+            seta.setAttribute('aria-hidden', 'true');
+            valores.appendChild(seta);
+        }
+        var coluna = document.createElement('div');
+        coluna.setAttribute('aria-label', indice === 0 ? 'Período anterior' : 'Período selecionado');
+        itens.forEach(function (item) {
+            var valor = document.createElement('strong');
+            valor.textContent = item.valor;
+            coluna.appendChild(valor);
+            if (item.detalhe) {
+                var detalhe = document.createElement('small');
+                detalhe.textContent = item.detalhe;
+                coluna.appendChild(detalhe);
             }
+        });
+        valores.appendChild(coluna);
+    });
+    linha.appendChild(valores);
+    elemento('comparacao_kpis').appendChild(linha);
+}
+
+function atualizarKpisComparacao() {
+    var a = dados.comparacao.kpis_atual;
+    var b = dados.comparacao.kpis_anterior;
+    var semBase = { classe: 'neutro', texto: 'Sem comparação' };
+    var mudou = { classe: 'mudanca', texto: 'Destaque mudou' };
+    elemento('comparacao_kpis').innerHTML = '';
+
+    function itemAtencao(r) {
+        return [{ valor: !r ? 'Sem dados' : r.atencao === 0 ? 'Nenhum' : r.componentes.map(nome).join(' / '),
+            detalhe: r ? duracao(r.atencao) + ' · ' + percentual(r.percentual) : '' }];
+    }
+    var atual = a.mais_atencao;
+    var anterior = b.mais_atencao;
+    var sinal = semBase;
+    if (atual && anterior) {
+        sinal = atual.atencao === 0 && anterior.atencao === 0 ? sinalComparacao(0) :
+            atual.componentes.join('|') === anterior.componentes.join('|') ?
+            sinalComparacao(diferencaComparacao(atual.percentual, anterior.percentual)) : mudou;
+    }
+    inserirLinhaKpi('Mais tempo em atenção', '', itemAtencao(anterior), itemAtencao(atual), sinal);
+
+    var periodo = elemento('periodo_importante').value;
+    var aumentoAtual = a.aumento[periodo];
+    var aumentoAnterior = b.aumento[periodo];
+    function itemAumento(r) {
+        if (!r || !r.suficiente) return [{ valor: 'Sem dados suficientes' }];
+        return r.maior ? [{ valor: nome(r.maior.componente) + ' · +' + numero(r.maior.diferenca) + ' p.p.' }] : [{ valor: 'Sem aumento' }];
+    }
+    sinal = semBase;
+    if (aumentoAtual && aumentoAnterior && aumentoAtual.suficiente && aumentoAnterior.suficiente) {
+        var x = aumentoAtual.maior;
+        var y = aumentoAnterior.maior;
+        sinal = !x && !y ? sinalComparacao(0) : x && y && x.componente === y.componente ?
+            sinalComparacao(diferencaComparacao(x.diferenca, y.diferenca)) : mudou;
+    }
+    inserirLinhaKpi('Maior aumento de consumo', aumentoAtual ? aumentoAtual.nome : NOMES_CURTOS[periodo],
+        itemAumento(aumentoAnterior), itemAumento(aumentoAtual), sinal);
+
+    var componente = elemento('componente_horario').value;
+    var horarioAtual = a.resumos[componente];
+    var horarioAnterior = b.resumos[componente];
+    function itemHorario(r) {
+        if (!r || !r.observado) return [{ valor: 'Sem dados' }];
+        return r.horario ? [{ valor: faixaHora(r.horario.hora),
+            detalhe: r.horario.dias + ' de ' + dados.periodo.dias + ' dias' }] : [{ valor: 'Nenhum', detalhe: 'Sem atenção observada' }];
+    }
+    sinal = semBase;
+    if (horarioAtual && horarioAnterior && horarioAtual.observado && horarioAnterior.observado) {
+        var ha = horarioAtual.horario;
+        var hb = horarioAnterior.horario;
+        sinal = !ha && !hb || ha && hb && ha.hora === hb.hora && ha.dias === hb.dias && ha.minutos === hb.minutos ?
+            sinalComparacao(0) : { classe: 'mudanca', texto: 'Recorrência mudou' };
+    }
+    inserirLinhaKpi('Horário mais recorrente', nome(componente), itemHorario(horarioAnterior), itemHorario(horarioAtual), sinal);
+
+    componente = elemento('componente_lider').value;
+    var processosAtual = a.processos[componente];
+    var processosAnterior = b.processos[componente];
+    function itemProcessos(r) {
+        return ['lider_dentro', 'lider_fora'].map(function (grupo) {
+            var lider = r && r[grupo];
+            return { valor: lider ? lider.nome + ' — ' + percentual(lider.valor) : 'Sem dados',
+                detalhe: grupo === 'lider_dentro' ? 'Dias úteis' : 'Fim de semana' };
+        });
+    }
+    sinal = { classe: 'neutro', texto: 'Comparação parcial' };
+    if (processosAtual && processosAnterior && processosAtual.lider_dentro && processosAtual.lider_fora &&
+        processosAnterior.lider_dentro && processosAnterior.lider_fora) {
+        if (processosAtual.lider_dentro.nome !== processosAnterior.lider_dentro.nome ||
+            processosAtual.lider_fora.nome !== processosAnterior.lider_fora.nome) {
+            sinal = { classe: 'mudanca', texto: 'Líder mudou' };
+        } else {
+            var du = diferencaComparacao(processosAtual.lider_dentro.valor, processosAnterior.lider_dentro.valor);
+            var fs = diferencaComparacao(processosAtual.lider_fora.valor, processosAnterior.lider_fora.valor);
+            sinal = du === 0 && fs === 0 ? sinalComparacao(0) : du >= 0 && fs >= 0 ?
+                { classe: 'aumento', texto: '↑ Consumo' } : du <= 0 && fs <= 0 ?
+                { classe: 'reducao', texto: '↓ Consumo' } : { classe: 'mudanca', texto: 'Variação mista' };
+        }
+    }
+    inserirLinhaKpi('Processo que mais consome', nome(componente), itemProcessos(processosAnterior), itemProcessos(processosAtual), sinal);
+}
+
+function atualizarEntradasCriticas() {
+    var componente = elemento('componente_entradas').value;
+    var serie = dados.comparacao.entradas_criticas;
+    var registros = serie.componentes[componente] || [];
+    var porDia = {};
+    for (var i = 0; i < registros.length; i++) porDia[registros[i].dia] = registros[i];
+    var anterior = serie.dias_anterior.map(function (dia) { return porDia[dia] || null; });
+    var atual = serie.dias_atual.map(function (dia) { return porDia[dia] || null; });
+    var limite = dados.servidor.limites[componente];
+    var temCritico = limite && typeof limite.critico === 'number' && Number.isFinite(limite.critico);
+    var temDados = registros.some(function (r) { return r.entradas !== null; });
+    var periodoAnterior = dados.comparacao.periodo_anterior;
+    var corAtual = '#75bf83';
+    var corAnterior = '#b49add';
+    texto('entradas_legenda_atual', 'Selecionado · ' + dataCurta(dados.periodo.inicio) + '–' + dataCurta(dados.periodo.fim));
+    texto('entradas_legenda_anterior', 'Anterior · ' + dataCurta(periodoAnterior.inicio) + '–' + dataCurta(periodoAnterior.fim));
+    texto('entradas_nota', !temCritico ? 'Sem limite crítico para este componente.' : !temDados ?
+        'Sem coleta válida nas duas janelas.' : 'Dia 1 vs dia 1 de cada período · sem coleta = lacuna.');
+    var opcoes = {
+        responsive: true, maintainAspectRatio: false, animation: false,
+        interaction: { mode: 'index', intersect: false },
+        plugins: { legend: { display: false }, tooltip: {
+            callbacks: {
+                title: function (itens) {
+                    if (!itens.length) return '';
+                    var j = itens[0].dataIndex;
+                    return 'Dia ' + (j + 1) + ' · ' + dataCurta(serie.dias_atual[j]) + ' vs ' + dataCurta(serie.dias_anterior[j]);
+                },
+                label: function (ctx) {
+                    var r = (ctx.datasetIndex === 0 ? atual : anterior)[ctx.dataIndex];
+                    return ctx.dataset.label + ': ' + (r && r.entradas !== null ? r.entradas + ' entradas confirmadas' : 'Sem dados');
+                },
+                afterBody: function (itens) {
+                    if (!itens.length) return [];
+                    var j = itens[0].dataIndex;
+                    return ['Monitorado: ' + duracao(atual[j] ? atual[j].observado : null) + ' vs ' +
+                        duracao(anterior[j] ? anterior[j].observado : null),
+                        'Leituras seguidas em crítico contam uma única entrada.'];
+                }
+            }
+        } },
+        scales: {
+            x: { ticks: { color: '#A5A9C5', maxRotation: 0, autoSkip: true }, grid: { display: false } },
+            y: { beginAtZero: true, suggestedMax: 1, ticks: { color: '#A5A9C5', precision: 0 },
+                grid: { color: '#48445F55' } }
         }
     };
-    criarGrafico('grafico_comparacao', {
-        type: 'bar', data: {
-            labels: ['Período Selecionado', 'Anterior'], datasets: [{
-                data: [atual, anterior], anteriores: [null, null],
-                rotulos: [atual, anterior].map(function (v, i) { return v === null ? 'Sem dados' : numero(v) + unidade + (critico ? ' · ' + duracao((i === 0 ? p.atual : p.anterior).critico_minutos) : ''); }),
-                backgroundColor: ['#5178f9', '#6fe0ff'], maxBarThickness: 28
-            }]
-        }, options: opcoes, plugins: [pluginReferencia]
-    });
-    var diferenca = atual !== null && anterior !== null ? atual - anterior : null;
-    var descricao = critico ? 'tempo crítico' : 'oscilação';
-    texto('comparacao_variacao', diferenca === null ? 'Sem histórico suficiente para comparar' :
-        (diferenca > 0 ? '+' : '') + numero(diferenca) + ' p.p. · ' + (diferenca > 0 ? 'mais ' : diferenca < 0 ? 'menos ' : 'mesmo nível de ') + descricao);
-    elemento('comparacao_variacao').className = 'variacao ' + (critico && diferenca !== null ? diferenca > 0 ? 'status_critico' : diferenca < 0 ? 'status_ok' : '' : '');
-    texto('comparacao_nota', critico ? 'Qualquer recurso crítico · sobreposições contam uma vez' : 'Desvio padrão · menor = menos variação');
-    var coberturaAtual = critico ? p.atual.cobertura : p.atual['cobertura_' + medidaComparacao];
-    var coberturaAnterior = critico ? p.anterior.cobertura : p.anterior['cobertura_' + medidaComparacao];
-    texto('comparacao_cobertura', 'Anterior: ' + dataCurta(p.periodo_anterior.inicio) + ' a ' + dataCurta(p.periodo_anterior.fim) +
-        ' · cobertura: ' + percentual(coberturaAtual) + ' vs ' + percentual(coberturaAnterior) +
-        (coberturaAtual !== coberturaAnterior ? ' · coberturas diferentes' : ''));
-    document.querySelectorAll('[data-medida]').forEach(function (botao) { botao.setAttribute('aria-pressed', String(botao.dataset.medida === medidaComparacao)); });
+    criarGrafico('grafico_comparacao', { type: 'line', data: {
+        labels: Array.from({ length: dados.periodo.dias }, function (_, d) { return 'Dia ' + (d + 1); }),
+        datasets: [
+            { label: 'Selecionado', data: Array.from({ length: dados.periodo.dias }, function (_, d) {
+                return atual[d] ? atual[d].entradas : null;
+            }), borderColor: corAtual, backgroundColor: corAtual, pointRadius: 3, borderWidth: 2,
+                tension: 0, spanGaps: false, fill: false },
+            { label: 'Anterior', data: Array.from({ length: dados.periodo.dias }, function (_, d) {
+                return anterior[d] ? anterior[d].entradas : null;
+            }), borderColor: corAnterior, backgroundColor: corAnterior, borderDash: [5, 4], pointRadius: 3,
+                borderWidth: 2, tension: 0, spanGaps: false, fill: false }
+        ] }, options: opcoes });
+    var minutosAtual = atual.reduce(function (total, r) { return total + (r ? r.observado : 0); }, 0);
+    var minutosAnterior = anterior.reduce(function (total, r) { return total + (r ? r.observado : 0); }, 0);
+    atualizarCoberturaComparacao(minutosAtual, minutosAnterior);
 }
+
+function atualizarCoberturaComparacao(atual, anterior) {
+    var total = dados.periodo.dias * 1440;
+    texto('comparacao_cobertura', 'Monitorado: ' + duracao(anterior) + ' vs ' + duracao(atual) +
+        ' · cobertura: ' + percentual(100 * anterior / total) + ' vs ' + percentual(100 * atual / total));
+}
+
+function atualizarComparacao() {
+    var p = dados.comparacao;
+    texto('comparacao_resumo', dados.periodo.dias + ' dias selecionados vs ' + dados.periodo.dias + ' dias anteriores · mesmo servidor');
+    texto('comparacao_datas_anterior', 'Anterior · ' + dataCurta(p.periodo_anterior.inicio) + '–' + dataCurta(p.periodo_anterior.fim));
+    texto('comparacao_datas_atual', 'Selecionado · ' + dataCurta(dados.periodo.inicio) + '–' + dataCurta(dados.periodo.fim));
+    elemento('painel_comparacao_kpis').hidden = abaComparacao !== 'kpis';
+    elemento('painel_comparacao_entradas').hidden = abaComparacao !== 'entradas';
+    document.querySelectorAll('[data-aba-comparacao]').forEach(function (botao) {
+        var ativo = botao.dataset.abaComparacao === abaComparacao;
+        botao.setAttribute('aria-selected', String(ativo));
+        botao.tabIndex = ativo ? 0 : -1;
+    });
+    if (abaComparacao === 'kpis') {
+        atualizarKpisComparacao();
+        atualizarCoberturaComparacao(p.kpis_atual.observado, p.kpis_anterior.observado);
+    } else atualizarEntradasCriticas();
+}
+
 
 // ---------------- Processos: período importante vs demais horários ----------------
 function atualizarProcessos() {
@@ -430,8 +685,12 @@ function atualizarProcessos() {
 
     texto('titulo_processos', 'Processos · dias úteis vs fim de semana');
     texto('coluna_dentro', 'Dias úteis');
-    texto('processos_unidade', nome(componente) + ' médio (%) · seg–sex vs sáb–dom');
+    texto('processos_unidade', nome(componente) + ' médio (%)');
 
+    var opcoesProcessos = opcoesBase('');
+    opcoesProcessos.indexAxis = 'x';
+    opcoesProcessos.scales.x.title.display = false;
+    opcoesProcessos.scales.y.title = { display: true, text: nome(componente) + ' (%)', color: '#A5A9C5' };
     criarGrafico('grafico_processos', {
         type: 'bar',
         data: {
@@ -441,7 +700,7 @@ function atualizarProcessos() {
                 { label: 'Fim de semana', data: lista.map(function (p) { return p.fora; }), backgroundColor: '#6FE0FF', maxBarThickness: 20 }
             ]
         },
-        options: opcoesBase(nome(componente) + ' do servidor (%)')
+        options: opcoesProcessos
     });
 
     if (!lista.length) {
@@ -468,9 +727,9 @@ elemento('periodo').addEventListener('change', carregarDados);
 elemento('atualizar_dados').addEventListener('click', carregarDados);
 
 // Demais filtros: só redesenham com os dados já recebidos
-elemento('periodo_importante').addEventListener('change', function () { if (dados) atualizarAumento(); });
-elemento('componente_horario').addEventListener('change', function () { if (dados) atualizarKpis(); });
-elemento('componente_lider').addEventListener('change', function () { if (dados) atualizarLideres(); });
+elemento('periodo_importante').addEventListener('change', function () { if (dados) { atualizarAumento(); atualizarComparacao(); } });
+elemento('componente_horario').addEventListener('change', function () { if (dados) { atualizarKpis(); atualizarComparacao(); } });
+elemento('componente_lider').addEventListener('change', function () { if (dados) { atualizarLideres(); atualizarComparacao(); } });
 elemento('dia').addEventListener('change', function () { if (dados) atualizarRanking(); });
 elemento('componente_ranking').addEventListener('change', function () { if (dados) atualizarRanking(); });
 elemento('componente_calor').addEventListener('change', function () { if (dados) atualizarCalor(); });
@@ -480,10 +739,18 @@ window.addEventListener('resize', function () { if (calor) calor.resize(); });
 
 // Menu, perfil e saída são os mesmos das outras páginas (menu.js / sessao.js).
 elemento('estado_ranking').addEventListener('change', function () { if (dados) atualizarRanking(); });
-document.querySelectorAll('[data-medida]').forEach(function (botao) {
-    botao.addEventListener('click', function () { medidaComparacao = botao.dataset.medida; if (dados) atualizarComparacao(); });
+var abasComparacao = Array.from(document.querySelectorAll('[data-aba-comparacao]'));
+abasComparacao.forEach(function (botao, indice) {
+    botao.addEventListener('click', function () { abaComparacao = botao.dataset.abaComparacao; if (dados) atualizarComparacao(); });
+    botao.addEventListener('keydown', function (evento) {
+        var destino = evento.key === 'ArrowRight' ? (indice + 1) % abasComparacao.length :
+            evento.key === 'ArrowLeft' ? (indice + abasComparacao.length - 1) % abasComparacao.length :
+            evento.key === 'Home' ? 0 : evento.key === 'End' ? abasComparacao.length - 1 : -1;
+        if (destino >= 0) { evento.preventDefault(); abasComparacao[destino].focus(); abasComparacao[destino].click(); }
+    });
 });
-['periodo_importante', 'componente_horario', 'componente_calor', 'componente_lider', 'componente_processos'].forEach(function (id) {
+elemento('componente_entradas').addEventListener('change', function () { if (dados) atualizarComparacao(); });
+['periodo_importante', 'componente_horario', 'componente_calor', 'componente_lider', 'componente_processos', 'componente_entradas'].forEach(function (id) {
     elemento(id).addEventListener('change', function () { escolhasManuais[id] = true; });
 });
 carregarDados();
