@@ -482,47 +482,78 @@ function mapaCalor(amostras, lista, limites, diasComColeta) {
 // 8. HISTÓRICO DO MESMO SERVIDOR — sem índice ou nota arbitrária
 // ============================================================
 
+// Evolução por componente: oscilação, tempo em alerta e entradas em alerta.
+// Disco fica fora da oscilação, pois mede espaço ocupado e não uso.
 function resumoComparacao(amostras, lista, limites, duracao) {
-    var criticos = [];
+    var componentes = {};
     for (var i = 0; i < lista.length; i++) {
-        if (limiteValido(limites[lista[i]].critico)) criticos.push(lista[i]);
+        var c = lista[i];
+        var r = resumo(amostras, c, limites[c], null);
+        componentes[c] = {
+            oscilacao: r.observado && COMPONENTES_DE_USO.indexOf(c) >= 0 ?
+                arredondar(Math.sqrt(Math.max(0, r.m2 / r.observado))) : null,
+            tempo: r.observado ? arredondar(100 * r.atencao / r.observado, 1) : null,
+            minutos_alerta: r.observado ? arredondar(r.atencao) : null,
+            entradas: r.observado ? r.alertas : null,
+            observado: arredondar(r.observado),
+            cobertura: duracao > 0 ? arredondar(100 * r.observado / duracao, 1) : null
+        };
     }
-    var observado = 0;
-    var critico = 0;
-    for (var j = 0; j < amostras.length; j++) {
-        var a = amostras[j];
-        var completo = true;
-        var emAlgumCritico = false;
-        for (var k = 0; k < criticos.length; k++) {
-            var c = criticos[k];
-            if (a[c] === null) completo = false;
-            if (emCritico(a[c], limites[c])) emAlgumCritico = true;
-        }
-        if (criticos.length && completo) {
-            observado += a.minutos;
-            if (emAlgumCritico) critico += a.minutos;
-        }
+    return { componentes: componentes };
+}
+
+// Reaproveita as mesmas regras das KPIs do topo para a janela anterior.
+function kpisDaComparacao(amostras, lista, limites, duracao) {
+    var resumos = {};
+    var aumento = {};
+    var minutos = 0;
+    for (var i = 0; i < amostras.length; i++) minutos += amostras[i].minutos;
+    for (var j = 0; j < lista.length; j++) {
+        var c = lista[j];
+        resumos[c] = resumoPeriodo(amostras, c, limites[c]);
     }
-    function desvio(c) {
-        // CPU/RAM independem de ter limite crítico, mas precisam estar ativos.
-        return lista.indexOf(c) >= 0 ? resumoPeriodo(amostras, c, limites[c]).desvio_padrao : null;
-    }
-    function coberturaComponente(c) {
-        if (lista.indexOf(c) < 0) return null;
-        var minutos = 0;
-        for (var i = 0; i < amostras.length; i++) {
-            if (amostras[i][c] !== null) minutos += amostras[i].minutos;
-        }
-        return arredondar(100 * minutos / duracao, 1);
-    }
+    for (var periodo in PERIODOS) aumento[periodo] = aumentoNoPeriodo(amostras, periodo, lista);
     return {
-        critico_percentual: criticos.length && observado ? arredondar(100 * critico / observado, 1) : null,
-        critico_minutos: criticos.length && observado ? arredondar(critico) : null,
-        observado: criticos.length ? arredondar(observado) : null,
-        cobertura: criticos.length ? arredondar(100 * observado / duracao, 1) : null,
-        cpu: desvio('cpu'), ram: desvio('ram'),
-        cobertura_cpu: coberturaComponente('cpu'), cobertura_ram: coberturaComponente('ram')
+        mais_atencao: maisTempoEmAtencao(resumos, lista),
+        resumos: resumos, aumento: aumento,
+        processos: { cpu: processosNaSemana(amostras, 'cpu'), ram: processosNaSemana(amostras, 'ram') },
+        observado: arredondar(minutos),
+        cobertura: duracao > 0 ? arredondar(100 * minutos / duracao, 1) : null
     };
+}
+
+// Entradas CONFIRMADAS: abaixo do crítico -> crítico em intervalos contíguos.
+// Não reinicia à meia-noite nem na divisa das janelas. Lacunas/null não provam entrada.
+// Dia observado sem transição = 0; dia sem coleta ou limite crítico = null.
+function entradasCriticasPorDia(amostras, lista, limites, dias) {
+    var resultado = {};
+    for (var c = 0; c < lista.length; c++) {
+        var componente = lista[c];
+        var limite = limites[componente];
+        var porDia = Object.create(null);
+        for (var d = 0; d < dias.length; d++) porDia[dias[d]] = { dia: dias[d], entradas: null, observado: 0 };
+        var anterior = null;
+        for (var i = 0; i < amostras.length; i++) {
+            var a = amostras[i];
+            var dia = porDia[a.dia];
+            var valor = a[componente];
+            if (dia && valor !== null) {
+                dia.observado += a.minutos;
+                if (limiteValido(limite.critico)) {
+                    if (dia.entradas === null) dia.entradas = 0;
+                    if (anterior && anterior.fim === a.inicio && anterior[componente] !== null &&
+                        !emCritico(anterior[componente], limite) && emCritico(valor, limite)) dia.entradas++;
+                }
+            }
+            anterior = a;
+        }
+        resultado[componente] = dias.map(function (data) {
+            var r = porDia[data];
+            return { dia: data, entradas: r.entradas, observado: arredondar(r.observado),
+                cobertura: arredondar(100 * r.observado / 1440, 1) };
+        });
+    }
+    return resultado;
 }
 
 function calcularDashboard(servidores, amostrasGold, servidorId, periodoDias) {
@@ -569,11 +600,19 @@ function calcularDashboard(servidores, amostrasGold, servidorId, periodoDias) {
     var rankingAnteriorPorData = rankingPorDia(anterior.amostras, lista, servidor.limites, diasAnteriores);
     var rankingAnterior = { periodo: rankingAnteriorPorData.periodo };
     for (var r = 0; r < diasComColeta.length; r++) rankingAnterior[diasComColeta[r]] = rankingAnteriorPorData[diasAnteriores[r]];
+    var processosPeriodo = { cpu: processosNaSemana(amostras, 'cpu'), ram: processosNaSemana(amostras, 'ram') };
+    var minutosJanela = periodoDias * 1440;
+    // Até 5 minutos antes da primeira janela: contexto para a transição na fronteira.
+    var contextoEntradas = amostrasDaJanela(linhas,
+        inicioAnterior === null ? null : inicioAnterior - 300000, fim).amostras;
+    var serieEntradas = entradasCriticasPorDia(contextoEntradas, lista, servidor.limites,
+        anterior.dias.concat(janela.dias));
     return {
         servidores: servidores.map(function (s) { return { id: s.id, nome: s.nome }; }),
         servidor: { id: servidor.id, nome: servidor.nome, componentes: lista, nomes: NOMES, limites: servidor.limites },
         periodo: { dias: periodoDias, inicio: janela.dias[0] || null,
-            fim: janela.dias[janela.dias.length - 1] || null, dias_com_coleta: diasComColeta },
+            fim: janela.dias[janela.dias.length - 1] || null, dias_com_coleta: diasComColeta,
+            dias_janela: janela.dias },
         coleta: { minutos: arredondar(minutos), amostras: Object.keys(origens).length },
         padrao: { componente: componentePadrao(resumos, lista),
             processo: (mediaRam || 0) > (mediaCpu || 0) ? 'ram' : 'cpu', periodo: periodoPadrao },
@@ -581,16 +620,22 @@ function calcularDashboard(servidores, amostrasGold, servidorId, periodoDias) {
         mais_atencao: maisTempoEmAtencao(resumos, lista),
         componentes_uso: COMPONENTES_DE_USO,
         aumento: aumento,
-        processos: { cpu: processosNaSemana(amostras, 'cpu'), ram: processosNaSemana(amostras, 'ram') },
+        processos: processosPeriodo,
         ranking: rankingPorDia(amostras, lista, servidor.limites, diasComColeta),
         ranking_anterior: rankingAnterior,
-        calor: mapaCalor(amostras, lista, servidor.limites, diasComColeta),
+        calor: mapaCalor(amostras, lista, servidor.limites, janela.dias),
         comparacao: {
             limitacao: 'A Gold não armazena versões históricas dos limites. Os limites atuais do servidor são aplicados às duas janelas.',
             periodo_anterior: { inicio: inicioAnterior === null ? null : dataSP(inicioAnterior),
                 fim: inicio === null ? null : dataSP(inicio - 1) },
             atual: resumoComparacao(amostras, lista, servidor.limites, periodoDias * 1440),
-            anterior: resumoComparacao(anterior.amostras, lista, servidor.limites, periodoDias * 1440)
+            anterior: resumoComparacao(anterior.amostras, lista, servidor.limites, periodoDias * 1440),
+            kpis_atual: { mais_atencao: maisTempoEmAtencao(resumos, lista), resumos: resumos,
+                aumento: aumento, processos: processosPeriodo, observado: arredondar(minutos),
+                cobertura: arredondar(100 * minutos / minutosJanela, 1) },
+            kpis_anterior: kpisDaComparacao(anterior.amostras, lista, servidor.limites, minutosJanela),
+            entradas_criticas: { componentes: serieEntradas,
+                dias_atual: janela.dias, dias_anterior: anterior.dias }
         }
     };
 }

@@ -96,4 +96,8 @@ async function buscarDados(req, res) {
     } catch (erro) { responderErro(res, erro); }
 }
 
-module.exports = { listarServidores: listarServidores, buscarDados: buscarDados };
+module.exports = {
+    listarServidores: listarServidores,
+    buscarDados: buscarDados,
+    autorizar: autorizar
+};

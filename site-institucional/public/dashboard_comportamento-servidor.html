@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-    <title>Padrões de consumo | InfraWatch</title>
+    <title>Comportamento do servidor | InfraWatch</title>
 
     <link rel="icon" href="./assets/midias/main-icon-image.png">
     <link rel="stylesheet" href="./assets/css/global.css">
@@ -21,7 +21,7 @@
         <header class="pagina_topo">
             <div class="titulo_grupo">
                 <div>
-                    <h1>Padrões de consumo</h1>
+                    <h1>Comportamento do servidor</h1>
                     <p class="texto_apoio" id="periodo_texto"></p>
                     <span class="modo_dados" id="modo_dados">Carregando histórico…</span>
                 </div>
@@ -203,9 +203,9 @@
 
         <p id="estado_dados" class="estado_dados"></p>
 
-        <!-- Mapa e evolução lado a lado -->
+        <!-- Mapa e processos à esquerda; comparação à direita -->
         <div class="grafico_grid">
-
+            <div class="coluna_historico">
             <section class="card_grafico">
                 <header class="card_topo">
                     <div>
@@ -246,25 +246,6 @@
                     Mais vermelho = mais tempo no estado selecionado.
                 </p>
             </section>
-
-            <section class="card_grafico">
-                <header class="card_topo"><div>
-                    <h2>Evolução do servidor</h2>
-                    <p class="texto_apoio" id="comparacao_resumo"></p>
-                </div></header>
-                <div class="abas_comparacao" role="group" aria-label="Medida de comparação">
-                    <button type="button" data-medida="critico" aria-pressed="true">Tempo crítico</button>
-                    <button type="button" data-medida="cpu" aria-pressed="false">Oscilação CPU</button>
-                    <button type="button" data-medida="ram" aria-pressed="false">Oscilação RAM</button>
-                </div>
-                <div class="grafico_area comparacao_area"><canvas id="grafico_comparacao" role="img" aria-label="Mesmo servidor no período selecionado e anterior"></canvas></div>
-                <p id="comparacao_variacao" class="variacao"></p>
-                <p id="comparacao_nota" class="nota"></p>
-                <p id="comparacao_cobertura" class="nota"></p>
-            </section>
-
-        </div>
-
         <!-- Processos -->
         <section class="card_grafico" id="secao_processos">
             <header class="card_topo">
@@ -294,7 +275,7 @@
                     </canvas>
                 </div>
 
-                <div class="tabela_scroll">
+                <div class="tabela_scroll" hidden>
                     <table>
                         <thead>
                             <tr>
@@ -310,11 +291,72 @@
                 </div>
             </div>
         </section>
+            </div>
+            <section class="card_grafico secao_comparacao" id="secao_comparacao">
+                <header class="card_topo">
+                    <div>
+                        <h2>Comparação entre períodos</h2>
+                        <p class="texto_apoio" id="comparacao_resumo"></p>
+                    </div>
+                </header>
+                <div class="abas_comparacao" role="tablist" aria-label="Comparação entre períodos">
+                    <button type="button" id="aba_comparacao_kpis" role="tab" data-aba-comparacao="kpis"
+                        aria-selected="true" aria-controls="painel_comparacao_kpis">Comparação das KPIs</button>
+                    <button type="button" id="aba_comparacao_entradas" role="tab" data-aba-comparacao="entradas"
+                        aria-selected="false" aria-controls="painel_comparacao_entradas" tabindex="-1">Entradas em crítico</button>
+                </div>
+                <div id="painel_comparacao_kpis" class="painel_comparacao" role="tabpanel" aria-labelledby="aba_comparacao_kpis">
+                    <div class="comparacao_datas">
+                        <span id="comparacao_datas_anterior"></span>
+                        <span id="comparacao_datas_atual"></span>
+                    </div>
+                    <div id="comparacao_kpis"></div>
+                    <p class="legenda_semaforo" aria-label="Cores indicam variação, não saúde do servidor">
+                        <span class="reducao">● Redução</span>
+                        <span class="mudanca">● Mudança de destaque</span>
+                        <span class="aumento">● Aumento</span>
+                    </p>
+                </div>
+                <div id="painel_comparacao_entradas" class="painel_comparacao" role="tabpanel" aria-labelledby="aba_comparacao_entradas" hidden>
+                    <div class="entradas_topo">
+                        <h3>Novas entradas em crítico por dia</h3>
+                        <label>Componente<select id="componente_entradas"></select></label>
+                    </div>
+                    <p class="entradas_legenda">
+                        <span class="legenda_atual" id="entradas_legenda_atual"></span>
+                        <span class="legenda_anterior" id="entradas_legenda_anterior"></span>
+                    </p>
+                    <div class="grafico_area entradas_area">
+                        <canvas id="grafico_comparacao" role="img" aria-label="Novas entradas em crítico por dia, período selecionado vs anterior"></canvas>
+                    </div>
+                    <p class="nota" id="entradas_nota"></p>
+                </div>
+                <p class="nota comparacao_cobertura" id="comparacao_cobertura"></p>
+            </section>
 
-        <aside class="sugestao">
+        </div>
+
+        <aside class="sugestao" hidden>
             <span class="sugestao_marca">Base de processos</span><a class="saiba_mais voltar" href="#topo">Voltar ao topo ↑</a>
             <p id="sugestao_texto"></p>
         </aside>
+
+        <section class="relatorio_servidor" aria-labelledby="titulo_relatorio">
+    <div>
+        <h2 id="titulo_relatorio">Último relatório</h2>
+
+        <p id="relatorio_nome" hidden></p>
+
+        <p id="relatorio_status" class="texto_apoio" role="status">
+            Selecione um servidor para consultar o relatório.
+        </p>
+    </div>
+
+    <div id="relatorio_downloads" class="relatorio_acoes" hidden>
+        <a id="relatorio_pdf">Baixar PDF</a>
+        <a id="relatorio_csv">Baixar CSV</a>
+    </div>
+</section>
 
         <footer class="rodape">
             <span id="fonte_texto">
