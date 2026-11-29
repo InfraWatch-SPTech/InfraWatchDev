@@ -3,7 +3,7 @@
 // O SLA continua sendo controlado no front para recalcular os visuais.
 
 // Define a fonte padrão dos gráficos
-Chart.defaults.font.family = 'Inter';
+Chart.defaults.font.family = 'Allerta';
 Chart.defaults.color = '#A5A9C5';
 Chart.defaults.maintainAspectRatio = false;
 Chart.defaults.plugins.legend.display = false;
@@ -49,7 +49,7 @@ var CORES = {
 };
 
 // Fonte padrão explicitada para os desenhos em canvas
-var FONTE_GRAFICO = 'Inter';
+var FONTE_GRAFICO = 'Allerta';
 
 // Atalho para pegar elementos do HTML
 function $(id) {
@@ -124,8 +124,12 @@ function fmtSlaCurto(min) {
 }
 
 // Faz fetch e já converte o retorno para JSON
-function fetchJSON(url) {
-    return fetch(url, { cache: 'no-store' }).then(function (resposta) {
+function fetchJSON(url, options) {
+    var config = options || {};
+
+    config.cache = 'no-store';
+
+    return fetch(url, config).then(function (resposta) {
         if (resposta.status === 204) {
             return null;
         }
@@ -145,6 +149,15 @@ function primeiroValor(resposta, campo) {
     }
 
     return Number(resposta[0][campo] || 0);
+}
+
+// Pega o primeiro registro retornado pela API
+function primeiroRegistro(resposta) {
+    if (!resposta || !resposta.length) {
+        return null;
+    }
+
+    return resposta[0];
 }
 
 // Seta o texto de um elemento se ele existir
@@ -171,6 +184,69 @@ function setDelta(prefixo, classe, valor, texto) {
     }
 }
 
+// Retorna o singular/plural correto para contagens
+function textoContagem(valor, singular, plural) {
+    return Number(valor) === 1 ? singular : plural;
+}
+
+// Monta o comparativo dos 4 KPIs com o mesmo padrão visual
+function formatarComparativoKpi(atual, anterior, tipo, rotulo, opcoes) {
+    var resultado = {
+        classe: 'igual',
+        valor: '',
+        texto: '',
+        semBase: false
+    };
+
+    opcoes = opcoes || {};
+    atual = Number(atual) || 0;
+    anterior = Number(anterior) || 0;
+
+    if (opcoes.semBase || (tipo === 'percentual' && anterior === 0)) {
+        resultado.semBase = true;
+        resultado.texto = '— sem base de comparação';
+        return resultado;
+    }
+
+    if (tipo === 'absoluto') {
+        var diffAbs = atual - anterior;
+
+        if (diffAbs === 0) {
+            resultado.valor = '= igual';
+            resultado.texto = rotulo + ' (' + anterior + ')';
+            return resultado;
+        }
+
+        resultado.classe = diffAbs > 0 ? 'up' : 'down';
+        resultado.valor = (diffAbs > 0 ? '▲ +' : '▼ −') + Math.abs(diffAbs);
+        resultado.texto = rotulo + ' (' + textoContagem(anterior, 'era 1', 'eram ' + anterior) + ')';
+        return resultado;
+    }
+
+    var diffPct = Math.round((atual - anterior) / anterior * 100);
+
+    if (diffPct === 0) {
+        resultado.valor = '= igual';
+        resultado.texto = rotulo + ' (era ' + fmtDur(anterior) + ')';
+        return resultado;
+    }
+
+    resultado.classe = diffPct > 0 ? 'up' : 'down';
+    resultado.valor = (diffPct > 0 ? '▲ +' : '▼ −') + Math.abs(diffPct) + '%';
+    resultado.texto = rotulo + ' (era ' + fmtDur(anterior) + ')';
+    return resultado;
+}
+
+// Tinta com transparência para os blocos de 30 dias parciais
+function corComAlpha(corHex, alpha) {
+    var cor = corHex.replace('#', '');
+    var r = parseInt(cor.substring(0, 2), 16);
+    var g = parseInt(cor.substring(2, 4), 16);
+    var b = parseInt(cor.substring(4, 6), 16);
+
+    return 'rgba(' + r + ',' + g + ',' + b + ',' + alpha + ')';
+}
+
 // Define o título do gráfico de fluxo conforme o período
 function definirTituloFluxo(periodo) {
     var titulo = 'Entrada × saída de alertas por hora';
@@ -182,7 +258,7 @@ function definirTituloFluxo(periodo) {
     }
 
     if (periodo === '30d') {
-        titulo = 'Entrada × saída de alertas por semana';
+        titulo = 'ENTRADA × SAÍDA DE ALERTAS POR SEMANA';
         sub = '';
     }
 
@@ -214,39 +290,54 @@ function carregarDashboard() {
     var periodo = estadoDashboard.periodo;
     var base = '/dashboardAlertas';
 
-    Promise.all([
-        fetchJSON(base + '/kpi-criticos-abertos/' + encodeURIComponent(estadoDashboard.fkEmpresa) + '?periodo=' + encodeURIComponent(periodo)),
-        fetchJSON(base + '/kpi-fora-sla/' + encodeURIComponent(estadoDashboard.fkEmpresa) + '?periodo=' + encodeURIComponent(periodo)),
-        fetchJSON(base + '/kpi-tempo-medio/' + encodeURIComponent(estadoDashboard.fkEmpresa) + '?periodo=' + encodeURIComponent(periodo)),
-        fetchJSON(base + '/kpi-abertos/' + encodeURIComponent(estadoDashboard.fkEmpresa) + '?periodo=' + encodeURIComponent(periodo)),
-        fetchJSON(base + '/grafico-onde-estao/' + encodeURIComponent(estadoDashboard.fkEmpresa) + '?periodo=' + encodeURIComponent(periodo)),
-        fetchJSON(base + '/grafico-fluxo/' + encodeURIComponent(estadoDashboard.fkEmpresa) + '?periodo=' + encodeURIComponent(periodo)),
-        fetchJSON(base + '/grafico-mttr/' + encodeURIComponent(estadoDashboard.fkEmpresa) + '?periodo=' + encodeURIComponent(periodo)),
-        fetchJSON(base + '/fila-atencao/' + encodeURIComponent(estadoDashboard.fkEmpresa) + '?periodo=' + encodeURIComponent(periodo))
-    ]).then(function (respostas) {
-        estadoDashboard.kpis.criticos = respostas[0] || [];
-        estadoDashboard.kpis.foraSla = respostas[1] || [];
-        estadoDashboard.kpis.tempoMedio = respostas[2] || [];
-        estadoDashboard.kpis.abertos = respostas[3] || [];
-        estadoDashboard.ondeEsta = respostas[4] || [];
-        estadoDashboard.fluxo = respostas[5] || [];
-        estadoDashboard.mttr = respostas[6] || [];
-        estadoDashboard.fila = respostas[7] || [];
+    // Primeiro busca o SLA no banco, depois carrega o restante da dashboard
+    fetchJSON(base + '/sla/' + encodeURIComponent(estadoDashboard.fkEmpresa))
+        .then(function (respostaSla) {
+            if (respostaSla && respostaSla.length > 0) {
+                estadoDashboard.sla = Number(respostaSla[0].sla_resolucao || estadoDashboard.sla);
+            }
 
-        estadoDashboard.carregado = true;
-        renderTudo();
-    }).catch(function (erro) {
-        console.error(erro);
-    });
+            setTexto('sla_texto', estadoDashboard.sla + ' min');
+
+            return Promise.all([
+                fetchJSON(base + '/kpi-criticos-abertos/' + encodeURIComponent(estadoDashboard.fkEmpresa) + '?periodo=' + encodeURIComponent(periodo)),
+                fetchJSON(base + '/kpi-fora-sla/' + encodeURIComponent(estadoDashboard.fkEmpresa) + '?periodo=' + encodeURIComponent(periodo)),
+                fetchJSON(base + '/kpi-tempo-medio/' + encodeURIComponent(estadoDashboard.fkEmpresa) + '?periodo=' + encodeURIComponent(periodo)),
+                fetchJSON(base + '/kpi-abertos/' + encodeURIComponent(estadoDashboard.fkEmpresa) + '?periodo=' + encodeURIComponent(periodo)),
+                fetchJSON(base + '/grafico-onde-estao/' + encodeURIComponent(estadoDashboard.fkEmpresa) + '?periodo=' + encodeURIComponent(periodo)),
+                fetchJSON(base + '/grafico-fluxo/' + encodeURIComponent(estadoDashboard.fkEmpresa) + '?periodo=' + encodeURIComponent(periodo)),
+                fetchJSON(base + '/grafico-mttr/' + encodeURIComponent(estadoDashboard.fkEmpresa) + '?periodo=' + encodeURIComponent(periodo)),
+                fetchJSON(base + '/fila-atencao/' + encodeURIComponent(estadoDashboard.fkEmpresa) + '?periodo=' + encodeURIComponent(periodo))
+            ]);
+        })
+        .then(function (respostas) {
+            estadoDashboard.kpis.criticos = respostas[0] || [];
+            estadoDashboard.kpis.foraSla = respostas[1] || [];
+            estadoDashboard.kpis.tempoMedio = respostas[2] || [];
+            estadoDashboard.kpis.abertos = respostas[3] || [];
+            estadoDashboard.ondeEsta = respostas[4] || [];
+            estadoDashboard.fluxo = respostas[5] || [];
+            estadoDashboard.mttr = respostas[6] || [];
+            estadoDashboard.fila = respostas[7] || [];
+
+            estadoDashboard.carregado = true;
+            renderTudo();
+        })
+        .catch(function (erro) {
+            console.error(erro);
+        });
 }
 
 // KPI: críticos em aberto
 function renderKpiCriticos() {
-    var valor = primeiroValor(estadoDashboard.kpis.criticos, 'criticos_abertos');
+    var dados = primeiroRegistro(estadoDashboard.kpis.criticos);
+    var valor = dados ? Number(dados.atual || 0) : 0;
+    var anterior = dados ? Number(dados.anterior || 0) : 0;
+    var ref = dados ? dados.ref_label : '';
+    var comparativo = formatarComparativoKpi(valor, anterior, 'absoluto', ref);
 
     setTexto('crit_valor', valor);
-    setDelta('crit', valor > 0 ? 'up' : 'igual', valor > 0 ? '▲ +' + valor : '= igual', valor > 0 ? 'alertas em aberto' : 'sem criticos em aberto');
-    setTexto('crit_rodape', valor + ' criticos em aberto na empresa');
+    setDelta('crit', comparativo.classe, comparativo.valor, comparativo.texto);
 
     var card = $('kpi_crit');
 
@@ -257,22 +348,25 @@ function renderKpiCriticos() {
 
 // KPI: alertas fora do SLA
 function renderKpiForaSla() {
-    var valor = primeiroValor(estadoDashboard.kpis.foraSla, 'fora_sla');
-    var abertosFora = estadoDashboard.fila.length;
-    var resolvidosFora = Math.max(valor - abertosFora, 0);
-    var totalCriados = estadoDashboard.fluxo.reduce(function (acc, registro) {
-        return acc + Number(registro.criados || 0);
-    }, 0);
+    var dados = primeiroRegistro(estadoDashboard.kpis.foraSla);
+    var valor = dados ? Number(dados.atual || 0) : 0;
+    var anterior = dados ? Number(dados.anterior || 0) : 0;
+    var criadosPeriodo = dados ? Number(dados.criados_periodo || 0) : 0;
+    var ref = dados ? dados.ref_label : '';
+    var comparativo = formatarComparativoKpi(valor, anterior, 'absoluto', ref);
 
     setTexto('fora_valor', valor);
-    setTexto('fora_de', totalCriados > 0 ? 'de ' + totalCriados + ' alertas (' + Math.round(valor / totalCriados * 100) + '%)' : '');
-    setDelta('fora', valor > 0 ? 'up' : 'igual', valor > 0 ? '▲ +' + valor : '= igual', valor > 0 ? 'fora do SLA' : 'dentro do SLA');
-    setTexto('fora_rodape', abertosFora + ' ainda abertos + ' + resolvidosFora + ' resolvidos fora do prazo · SLA: ' + fmtDur(estadoDashboard.sla));
+    setTexto('fora_de', criadosPeriodo > 0 ? 'de ' + criadosPeriodo + ' alertas (' + Math.round(valor / criadosPeriodo * 100) + '%)' : '');
+    setDelta('fora', comparativo.classe, comparativo.valor, comparativo.texto);
 }
 
 // KPI: tempo médio de resolução
 function renderKpiTempoMedio() {
-    var valor = primeiroValor(estadoDashboard.kpis.tempoMedio, 'tempo_medio');
+    var dados = primeiroRegistro(estadoDashboard.kpis.tempoMedio);
+    var valor = dados ? Number(dados.atual || 0) : 0;
+    var anterior = dados ? Number(dados.anterior || 0) : 0;
+    var ref = dados ? dados.ref_label : '';
+    var comparativo = formatarComparativoKpi(valor, anterior, 'percentual', ref);
     var card = $('kpi_media');
     var valorEl = $('media_valor');
 
@@ -288,8 +382,9 @@ function renderKpiTempoMedio() {
     }
 
     if (valor > 0) {
+        setDelta('media', comparativo.classe, comparativo.valor, comparativo.texto);
+
         var diff = Math.abs(Math.round(valor - estadoDashboard.sla));
-        setDelta('media', valor > estadoDashboard.sla ? 'up' : 'down', valor > estadoDashboard.sla ? '▲ +' + diff : '▼ −' + diff, 'vs. SLA (' + fmtDur(estadoDashboard.sla) + ')');
         setTexto('media_rodape', valor > estadoDashboard.sla ? 'Ainda ' + fmtDur(diff) + ' acima do SLA' : 'Dentro do SLA · ' + fmtDur(diff) + ' abaixo');
     } else {
         setDelta('media', 'igual', '', 'sem dados no periodo');
@@ -314,17 +409,14 @@ function renderKpiTempoMedio() {
 
 // KPI: alertas em aberto
 function renderKpiAbertos() {
-    var valor = primeiroValor(estadoDashboard.kpis.abertos, 'alertas_abertos');
-    var totalCriados = estadoDashboard.fluxo.reduce(function (acc, registro) {
-        return acc + Number(registro.criados || 0);
-    }, 0);
-    var totalResolvidos = estadoDashboard.fluxo.reduce(function (acc, registro) {
-        return acc + Number(registro.resolvidos || 0);
-    }, 0);
+    var dados = primeiroRegistro(estadoDashboard.kpis.abertos);
+    var valor = dados ? Number(dados.atual || 0) : 0;
+    var anterior = dados ? Number(dados.anterior || 0) : 0;
+    var ref = dados ? dados.ref_label : '';
+    var comparativo = formatarComparativoKpi(valor, anterior, 'absoluto', ref);
 
     setTexto('abertos_valor', valor);
-    setDelta('abertos', 'igual', '= atual', 'sem base de comparacao');
-    setTexto('abertos_rodape', totalCriados + ' criados no periodo · ' + totalResolvidos + ' resolvidos (' + (totalCriados > 0 ? Math.round(totalResolvidos / totalCriados * 100) : 0) + '%)');
+    setDelta('abertos', comparativo.classe, comparativo.valor, comparativo.texto);
 }
 
 // Monta a fila de atenção quando o filtro é "Hoje"
@@ -370,48 +462,42 @@ function renderFila() {
         corpo.appendChild(tr);
     });
 
-    setTexto('fila_rodape', 'Mostrando ' + linhas.length + ' de ' + linhas.length + ' alertas em aberto que já estouraram o SLA');
+    var kpiFora = primeiroRegistro(estadoDashboard.kpis.foraSla);
+    var totalForaAbertos = kpiFora ? Number(kpiFora.abertos_fora || 0) : linhas.length;
+
+    setTexto('fila_rodape', 'Mostrando ' + linhas.length + ' de ' + totalForaAbertos + ' alertas em aberto que já estouraram o SLA');
 }
 
 // Agrupa os alertas por componente para montar o gráfico "onde estão"
 function agruparOndeEsta() {
-    var mapa = {};
-
-    (estadoDashboard.ondeEsta || []).forEach(function (registro) {
-        var componente = registro.componente || 'SEM COMPONENTE';
-        var tipo = String(registro.tipo_alerta || '').toUpperCase();
-        var total = Number(registro.total || 0);
-
-        if (!mapa[componente]) {
-            mapa[componente] = { nome: componente, crit: 0, warn: 0, total: 0 };
-        }
-
-        if (tipo === 'CRITICO') {
-            mapa[componente].crit += total;
-        } else {
-            mapa[componente].warn += total;
-        }
-
-        mapa[componente].total += total;
+    return (estadoDashboard.ondeEsta || []).slice().sort(function (a, b) {
+        return Number(b.total || 0) - Number(a.total || 0) || String(a.componente).localeCompare(String(b.componente));
     });
+}
 
-    return Object.keys(mapa).map(function (chave) {
-        return mapa[chave];
-    }).sort(function (a, b) {
-        return b.total - a.total || a.nome.localeCompare(b.nome);
-    });
+// Monta o rótulo do bloco de fluxo, com segunda linha quando o bloco é parcial
+function rotuloFluxoBloco(item) {
+    var dias = Number(item.dias || 0);
+
+    if (dias > 0 && dias < 7) {
+        return [item.periodo, '(parcial)'];
+    }
+
+    return item.periodo;
 }
 
 // Prepara o fluxo por período para o gráfico de entrada e saída
 function prepararFluxo() {
-    return (estadoDashboard.fluxo || []).slice();
+    return (estadoDashboard.fluxo || []).slice().sort(function (a, b) {
+        return Number(a.ordem || 0) - Number(b.ordem || 0);
+    });
 }
 
 // Ordena o MTTR do maior para o menor
 function prepararMttr() {
     return (estadoDashboard.mttr || []).slice().sort(function (a, b) {
-        var ma = a.media_minutos === null || a.media_minutos === undefined ? Number.MAX_VALUE : Number(a.media_minutos);
-        var mb = b.media_minutos === null || b.media_minutos === undefined ? Number.MAX_VALUE : Number(b.media_minutos);
+        var ma = a.media_minutos === null || a.media_minutos === undefined ? -1 : Number(a.media_minutos);
+        var mb = b.media_minutos === null || b.media_minutos === undefined ? -1 : Number(b.media_minutos);
         return mb - ma || String(a.componente).localeCompare(String(b.componente));
     });
 }
@@ -533,6 +619,7 @@ function criarGraficos() {
                 var ctx = chart.ctx;
                 var barrasCriadas = chart.getDatasetMeta(0).data;
                 var barrasResolvidas = chart.getDatasetMeta(1).data;
+                var meta = chart.$fluxoMeta || [];
 
                 ctx.save();
                 ctx.textAlign = 'center';
@@ -541,20 +628,16 @@ function criarGraficos() {
                 barrasCriadas.forEach(function (barra, i) {
                     var criados = Number(chart.data.datasets[0].data[i] || 0);
                     var resolvidos = Number(chart.data.datasets[1].data[i] || 0);
-                    var delta = criados - resolvidos;
+                    var bloco = meta[i] || {};
+                    var parcial = !!bloco.parcial;
+                    var corCriados = parcial ? corComAlpha(CORES.azul, 0.5) : CORES.azul;
+                    var corResolvidos = parcial ? corComAlpha(CORES.ok, 0.5) : CORES.ok;
 
                     ctx.textBaseline = 'bottom';
-                    ctx.fillStyle = '#60a5fa';
+                    ctx.fillStyle = corCriados;
                     ctx.fillText(criados, barra.x, barra.y - 5);
-                    ctx.fillStyle = '#4ade80';
+                    ctx.fillStyle = corResolvidos;
                     ctx.fillText(resolvidos, barrasResolvidas[i].x, barrasResolvidas[i].y - 5);
-
-                    if (delta > 0) {
-                        ctx.fillStyle = CORES.crit;
-                        ctx.font = 'bold 12px ' + FONTE_GRAFICO;
-                        ctx.fillText('+' + delta, (barra.x + barrasResolvidas[i].x) / 2, Math.min(barra.y, barrasResolvidas[i].y) - 22);
-                        ctx.font = 'bold 11px ' + FONTE_GRAFICO;
-                    }
                 });
 
                 ctx.restore();
@@ -571,7 +654,7 @@ function criarGraficos() {
         },
         options: {
             indexAxis: 'y',
-            layout: { padding: { top: 44, right: 84 } },
+            layout: { padding: { top: 24, right: 84 } },
             events: [],
             scales: {
                 x: { display: false, min: 0, grid: { display: false } },
@@ -639,19 +722,31 @@ function atualizarGraficos() {
 
     // Atualiza gráfico de onde estão os alertas
     if (graficos.onde) {
-        graficos.onde.data.labels = onde.map(function (item) { return item.nome; });
-        graficos.onde.data.datasets[0].data = onde.map(function (item) { return item.crit || null; });
-        graficos.onde.data.datasets[1].data = onde.map(function (item) { return item.warn || null; });
-        graficos.onde.$totais = onde.map(function (item) { return item.total; });
-        graficos.onde.options.scales.x.max = Math.max.apply(null, onde.map(function (item) { return item.total; })) || 1;
+        graficos.onde.data.labels = onde.map(function (item) { return item.componente; });
+        graficos.onde.data.datasets[0].data = onde.map(function (item) { return Number(item.critico || 0) || null; });
+        graficos.onde.data.datasets[1].data = onde.map(function (item) { return Number(item.atencao || 0) || null; });
+        graficos.onde.$totais = onde.map(function (item) { return Number(item.total || 0); });
+        graficos.onde.options.scales.x.max = Math.max.apply(null, onde.map(function (item) { return Number(item.total || 0); }).concat([1])) || 1;
         graficos.onde.update();
     }
 
     // Atualiza gráfico de entrada e saída
     if (graficos.fluxo) {
-        graficos.fluxo.data.labels = fluxo.map(function (item) { return item.periodo; });
+        graficos.fluxo.data.labels = fluxo.map(function (item) { return rotuloFluxoBloco(item); });
         graficos.fluxo.data.datasets[0].data = fluxo.map(function (item) { return Number(item.criados || 0); });
         graficos.fluxo.data.datasets[1].data = fluxo.map(function (item) { return Number(item.resolvidos || 0); });
+        graficos.fluxo.data.datasets[0].backgroundColor = fluxo.map(function (item) {
+            return (Number(item.dias || 0) > 0 && Number(item.dias || 0) < 7) ? corComAlpha(CORES.azul, 0.5) : CORES.azul;
+        });
+        graficos.fluxo.data.datasets[1].backgroundColor = fluxo.map(function (item) {
+            return (Number(item.dias || 0) > 0 && Number(item.dias || 0) < 7) ? corComAlpha(CORES.ok, 0.5) : CORES.ok;
+        });
+        graficos.fluxo.$fluxoMeta = fluxo.map(function (item) {
+            return {
+                dias: Number(item.dias || 0),
+                parcial: Number(item.dias || 0) > 0 && Number(item.dias || 0) < 7
+            };
+        });
         graficos.fluxo.update();
     }
 
@@ -763,7 +858,7 @@ function fecharModal() {
     $('btn_sla').focus();
 }
 
-// Salva o SLA novo no localStorage e refaz a tela
+// Salva o SLA novo no banco e refaz a tela
 function salvarSla() {
     var inputSla = $('sla_input');
     var valor = parseInt(inputSla.value, 10);
@@ -774,16 +869,28 @@ function salvarSla() {
         return;
     }
 
-    estadoDashboard.sla = valor;
+    fetchJSON('/dashboardAlertas/sla/' + encodeURIComponent(estadoDashboard.fkEmpresa), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sla: valor })
+    }).then(function (resposta) {
+        if (resposta && resposta.length > 0) {
+            estadoDashboard.sla = Number(resposta[0].sla_resolucao || valor);
+        } else if (resposta && resposta.sla_resolucao) {
+            estadoDashboard.sla = Number(resposta.sla_resolucao);
+        } else {
+            estadoDashboard.sla = valor;
+        }
 
-    try {
-        localStorage.setItem('dash_alertas_sla', String(valor));
-    } catch (erro) {
-    }
-
-    renderTudo();
-    fecharModal();
-    mostrarToast('SLA atualizado para ' + fmtDur(valor));
+        renderTudo();
+        fecharModal();
+        mostrarToast('SLA atualizado para ' + fmtDur(estadoDashboard.sla));
+    }).catch(function (erro) {
+        console.error(erro);
+        if (erro && erro.message) {
+            $('sla_erro').textContent = erro.message;
+        }
+    });
 }
 
 // Exibe uma mensagem curta no canto da tela
@@ -860,15 +967,6 @@ function registrarEventos() {
 }
 
 // Busca o SLA salvo e dispara o primeiro carregamento da dashboard
-try {
-    var salvo = parseInt(localStorage.getItem('dash_alertas_sla'), 10);
-
-    if (slaValido(salvo)) {
-        estadoDashboard.sla = salvo;
-    }
-} catch (erro) {
-}
-
 // Execução inicial da tela, sem função init
 $('select_periodo').value = estadoDashboard.periodo;
 setTexto('sla_texto', estadoDashboard.sla + ' min');

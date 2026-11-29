@@ -109,6 +109,25 @@ router.get("/fila-atencao/:fkEmpresa", function (req, res)
 
 
 
+// ROTA GET para ler o SLA atual da empresa
+// GET para buscar dados do servidor
+router.get("/sla/:fkEmpresa", function (req, res)
+{
+    // Direcionando a requisição pro controller responsavel
+    dashboardAlertasController.obterSlaEmpresa(req, res);
+});
+
+
+
+// ROTA POST para atualizar o SLA da empresa
+router.post("/sla/:fkEmpresa", function (req, res)
+{
+    // Direcionando a requisição pro controller responsavel
+    dashboardAlertasController.atualizarSlaEmpresa(req, res);
+});
+
+
+
 // Exportando o router
 // Permite utilizar essas rotas em outras partes do projeto
 module.exports = router;
