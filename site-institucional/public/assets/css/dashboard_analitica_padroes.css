@@ -211,6 +211,10 @@ select {
     font-size: 12px;
 }
 
+.card_kpi .fa-spinner {
+    font-size: 0.8em;
+}
+
 /* Ordem visual: topo, erro, KPIs, ranking e demais informações */
 .pagina_conteudo>.card_grafico {
     order: 8;
