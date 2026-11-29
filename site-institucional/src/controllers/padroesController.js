@@ -1,4 +1,5 @@
 const padroesModel = require('../models/padroesModel');
+const { buscarIncidentesPorDia } = require('../models/apiJiraModel');
 
 async function buscarDados(req, res) {
     res.set('Cache-Control', 'no-store');
@@ -23,6 +24,21 @@ async function buscarDados(req, res) {
             });
         }
 
+        // O gráfico de incidentes chama a rota com ?visao=incidentes.
+        if (req.query.visao === 'incidentes') {
+            try {
+                const dias = await buscarIncidentesPorDia(empresa.nome);
+                return res.status(200).json(dias);
+            } catch (erro) {
+                console.error('Erro ao consultar incidentes do Jira:', erro.message);
+
+                return res.status(502).json({
+                    erro: 'Não foi possível carregar os incidentes do Jira.'
+                });
+            }
+        }
+
+        // A chamada normal da dashboard busca o mapa e a previsibilidade no Gold.
         const dados = await padroesModel.buscarDadosPadroes(empresa.nome);
 
         return res.status(200).json(dados);

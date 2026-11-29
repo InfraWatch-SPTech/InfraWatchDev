@@ -4,12 +4,12 @@ const corCinza = '#5C6288';
 
 const nomesDias = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
 
-const descricaoEventos = {
-    'Black Friday': 'Sexta de promoções',
-    'Pagamento de salários': '5º dia útil',
-    'Vencimento de boletos': 'Dia 8',
-    '13º salário (2ª parcela)': '20 de dezembro'
-};
+// const descricaoEventos = {
+//     'Black Friday': 'Sexta de promoções',
+//     'Pagamento de salários': '5º dia útil',
+//     'Vencimento de boletos': 'Dia 8',
+//     '13º salário (2ª parcela)': '20 de dezembro'
+// };
 
 let graficoPrevisao = null;
 
@@ -24,6 +24,17 @@ function formatarData(dataISO, mostrarAno = false) {
     const [ano, mes, dia] = dataISO.split('-');
 
     return mostrarAno ? `${dia}/${mes}/${ano}` : `${dia}/${mes}`;
+}
+
+function formatarDiaEvento(dataISO) {
+    const [ano, mes, dia] = dataISO.split('-').map(Number);
+    const data = new Date(ano, mes - 1, dia);
+
+    return data.toLocaleDateString('pt-BR', {
+        weekday: 'long',
+        day: '2-digit',
+        month: '2-digit'
+    });
 }
 
 function formatarNumero(valor) {
@@ -204,7 +215,7 @@ function renderizarPrevisibilidade(eventos) {
         botao.type = 'button';
 
         const info = criarElemento('span', 'padrao_evento_info');
-        const descricao = descricaoEventos[evento.nome];
+        const descricao = formatarDiaEvento(evento.data);
         const data = formatarData(evento.data);
 
         info.append(
@@ -290,7 +301,7 @@ function selecionarEvento(eventos, indice) {
     kpis.append(
         criarKpi(
             'Incidentes previstos',
-            evento.incidentes_previstos,
+            "de " + evento.faixa[0] + " a " + evento.faixa[1],
             descricaoQuantidade,
             'padrao_cor_ruim'
         ),
@@ -464,58 +475,78 @@ function renderizarMapa(mapa) {
 // 7. INCIDENTES DOS ÚLTIMOS 30 DIAS — MOCK TEMPORÁRIO DO JIRA
 // ============================================================
 
-function renderizarTendenciaMock() {
-    const atual = [
-        1, 0, 2, 1, 3, 0, 1, 2, 1, 4,
-        2, 1, 0, 2, 3, 1, 0, 2, 1, 3,
-        2, 0, 1, 2, 4, 1, 0, 2, 1, 3
-    ];
+async function renderizarTendenciaJira() {
+    const nota = document.getElementById("padrao-tendencia-nota");
+    nota.textContent = "Buscando incidentes no Jira…";
 
-    const anterior = [
-        0, 1, 1, 2, 0, 1, 2, 0, 3, 1,
-        0, 2, 1, 1, 0, 3, 2, 1, 0, 2,
-        1, 1, 3, 0, 2, 1, 0, 1, 2, 0
-    ];
+    try {
+        const resposta = await fetch("/api/dashboard-padroes?visao=incidentes", {
+            credentials: "same-origin",
+            headers: { Accept: "application/json" }
+        });
 
-    const hoje = new Date();
-    const rotulos = [];
+        if (!resposta.ok) {
+            const falha = await resposta.json().catch(() => null);
+            throw new Error(
+                falha?.erro || `Falha ao consultar os incidentes (HTTP ${resposta.status}).`
+            );
+        }
 
-    for (let diasAtras = 29; diasAtras >= 0; diasAtras--) {
-        const dia = new Date(
-            hoje.getFullYear(),
-            hoje.getMonth(),
-            hoje.getDate() - diasAtras
-        );
+        const dias = await resposta.json();
 
-        rotulos.push(dia.toLocaleDateString('pt-BR', {
-            day: '2-digit',
-            month: '2-digit'
-        }));
+        if (!Array.isArray(dias) || dias.length !== 60) {
+            throw new Error("O histórico recebido não contém os 60 dias esperados.");
+        }
+
+        // O backend já entrega os dias do mais antigo para o mais recente.
+        const periodoAnterior = dias.slice(0, 30);
+        const periodoAtual = dias.slice(30);
+
+        const anterior = periodoAnterior.map(dia => dia.quantidade);
+        const atual = periodoAtual.map(dia => dia.quantidade);
+        const rotulos = periodoAtual.map(dia => formatarData(dia.data));
+
+        const opcoes = opcoesGrafico(10);
+
+        // Cada linha mostra sua data real ao passar o mouse.
+        opcoes.plugins.tooltip = {
+            callbacks: {
+                title: () => "Incidentes abertos",
+                label: function (item) {
+                    const periodo = item.datasetIndex === 0 ? periodoAtual : periodoAnterior;
+                    const dia = periodo[item.dataIndex];
+                    return `${formatarData(dia.data)} · ${dia.quantidade} incidente(s)`;
+                }
+            }
+        };
+
+        new Chart(document.getElementById("grafico-tendencia"), {
+            type: "line",
+            data: {
+                labels: rotulos,
+                datasets: [
+                    criarSerie("Últimos 30 dias", atual, corAzul, {
+                        backgroundColor: corAzul,
+                        pointRadius: 2
+                    }),
+                    criarSerie("30 dias anteriores", anterior, corCinza, {
+                        borderDash: [6, 6]
+                    })
+                ]
+            },
+            options: opcoes
+        });
+
+        const totalAtual = atual.reduce((soma, valor) => soma + valor, 0);
+        const totalAnterior = anterior.reduce((soma, valor) => soma + valor, 0);
+
+        nota.textContent =
+            `Jira · ${totalAtual} incidentes nos últimos 30 dias` +
+            ` contra ${totalAnterior} nos 30 dias anteriores.`;
+    } catch (erro) {
+        console.error("Erro no gráfico de incidentes:", erro);
+        nota.textContent = erro.message;
     }
-
-    new Chart(document.getElementById('grafico-tendencia'), {
-        type: 'line',
-        data: {
-            labels: rotulos,
-            datasets: [
-                criarSerie('Últimos 30 dias', atual, corAzul, {
-                    backgroundColor: corAzul,
-                    pointRadius: 2
-                }),
-                criarSerie('30 dias anteriores', anterior, corCinza, {
-                    borderDash: [6, 6]
-                })
-            ]
-        },
-        options: opcoesGrafico(10)
-    });
-
-    const totalAtual = atual.reduce((soma, valor) => soma + valor, 0);
-    const totalAnterior = anterior.reduce((soma, valor) => soma + valor, 0);
-
-    document.getElementById('padrao-tendencia-nota').textContent =
-        `Dados de demonstração · ${totalAtual} incidentes no período` +
-        ` contra ${totalAnterior} nos 30 dias anteriores.`;
 }
 
 
@@ -526,7 +557,7 @@ function renderizarTendenciaMock() {
 async function carregarDashboard() {
     configurarChart();
     montarSecaoTempo();
-    renderizarTendenciaMock();
+    renderizarTendenciaJira();
 
     const periodo = document.getElementById('padrao-periodo');
     periodo.textContent = 'Carregando dados da ETL…';
