@@ -1,16 +1,14 @@
 @import url(global.css);
 
-body {
-    margin: 15vh 8vh;
+main {
+    padding: 5vh 5vw;
 }
 
-header {
+.container-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
     width: 100%;
-    height: 5vh;
-    margin: 5vh 0px;
 }
 
 .container-aba {

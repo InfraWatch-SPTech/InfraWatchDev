@@ -91,6 +91,7 @@ function formatar(j) {
         descricao: descricaoParaTexto(campos.description) ?? "Sem Descrição",
         trocasDeColuna: transicoes.map(t => ({ data: t.data, de: t.de, para: t.para })),
         tempoPorColuna: periodos,
+        statusCategoria: campos.status?.statusCategory?.key ?? "",
     };
 }
 

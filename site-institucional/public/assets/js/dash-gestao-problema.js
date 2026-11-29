@@ -1,6 +1,13 @@
 // ----------------------------------------------------------------------
 // API JIRA - REQUISIÇÃO E TRATAMENTO DE ALERTAS ------------------------
 // ----------------------------------------------------------------------
+
+const LIMITE_DOWNTIME = 98;
+
+function numeroJira(texto) {
+    return parseFloat(String(texto ?? '').trim().replace(',', '.'));
+}
+
 async function receberInformacoesJira() {
     // Código para receber maior atributo do usuário
     try {        
@@ -11,7 +18,7 @@ async function receberInformacoesJira() {
         const retornoInfosJiraConvertido = await retornoInfosJira.json();
         const issues = retornoInfosJiraConvertido;
 
-        return issues;
+        return issues;        
 
     } catch (e) {
         console.error("Erro ao buscar issues do Jira:", e)
@@ -41,13 +48,15 @@ async function receberMttr(idEmpresa) {
 
         if (!retornoMttr.ok) throw new Error("HTTP " + retornoMttr.status); // Se a resposta não estiver certa, retorna o erro
 
-        const mttrConvertido = await retornoMttr.json();
-        const mttr = mttrConvertido;
+        const linhas = await retornoMttr.json();
 
-        return mttr;
+        const minutos = Number(linhas?.[0]?.tempo_medio);
+
+        return Number.isFinite(minutos) ? minutos : 0;
 
     } catch (e) {
         console.error("Erro ao buscar Mttr dos alertas:", e)
+        return 0;
     }
 }
 
@@ -75,19 +84,20 @@ async function receberInformacoesEquipes(usuarioLogado) {
 async function tratarInformacoesJira(idComparacao, infosJira) {
 
     let issuesJson = []
-
+  
     for (let i = 0; i < infosJira.length; i++) {
         let descricao = infosJira[i].descricao.split('|');
         for (let j = 0; j < descricao.length; j++) {
            descricao[j] = descricao[j].split(':');
         }
         
+        
         let colunas = infosJira[i].tempoPorColuna;
         
         let tempoAtivo = 0;
 
         for (let j = 0; j < colunas.length; j++) {
-            if (colunas[j].coluna == "A fazer" || colunas[j].coluna == "Em andamento") {
+            if (!colunas[j].coluna == "Concluído") {
                 tempoAtivo += colunas[j].duracaoMs;
             }
         }
@@ -95,6 +105,11 @@ async function tratarInformacoesJira(idComparacao, infosJira) {
         let idAtual = parseInt((descricao[1][1].split('#'))[1].trim());
 
         if (idAtual == idComparacao) {
+            if (infosJira[i].descricao.includes('CPU')) {
+                console.log('CPU cru:', JSON.stringify(infosJira[i].descricao));
+                console.log('CPU campos:', infosJira[i].descricao.split('|'));
+                console.log('idAtual:', idAtual, '| comparando com:', idComparacao);
+            }
 
             const primeira = colunas[0];
             const ultima = colunas[colunas.length - 1];
@@ -103,14 +118,15 @@ async function tratarInformacoesJira(idComparacao, infosJira) {
                 {
                     'empresa': descricao[0][1].trim(),
                     'idEquipamento': idAtual,
-                    'componente': descricao[2][1].trim(),
+                    'componente': String(descricao[2][1].trim()),
                     'tipo': descricao[3][1].trim(),
-                    'porcentagem': parseFloat(descricao[4][1].trim()),
-                    'parametro': parseFloat(descricao[5][1].trim()),
+                    'porcentagem': numeroJira(descricao[4][1]),
+                    'parametro': numeroJira(descricao[5][1]),
                     'tempoAtivo': tempoAtivo,
                     'kan': infosJira[i].chave,
                     'inicioOffline':  primeira?.entrouEm ?? null,
-                    'fimOffline': ultima?.saiuEm ?? null
+                    'fimOffline': ultima?.saiuEm ?? null,
+                    'statusCategoria': String(infosJira[i].statusCategoria ?? '').toLowerCase(),
                 }
             )
 
@@ -146,7 +162,7 @@ async function juntarEquipes(equipesServidor, usuario) {
 }
 
 async function formatarEquipesServidor(eqServidor, usuario) {
-    let infosJira = await receberInformacoesJira();
+    let infosJira = await receberInformacoesJira();    
     
     kpiMtbf(infosJira, usuario);
 
@@ -155,6 +171,10 @@ async function formatarEquipesServidor(eqServidor, usuario) {
     for (let i = 0; i < eqServidor.length; i++) {
         
         let alertasServidor = await tratarInformacoesJira(eqServidor[i].id, infosJira);
+        
+        // Issue concluida nao e alerta ativo, mas o tempo dela continua
+        // somando em problemas[].downtime (historico de indisponibilidade).
+        const alertasAtivos = alertasServidor.filter(a => a.statusCategoria !== 'done');
 
         let componentes = [];
 
@@ -180,7 +200,7 @@ async function formatarEquipesServidor(eqServidor, usuario) {
             let fim = 0;
             let downtimeMs = 0;
 
-            if (alerta.porcentagem >= 99) {
+            if (alerta.porcentagem >= LIMITE_DOWNTIME) {
                 let inicio = alerta.inicioOffline ? new Date(alerta.inicioOffline).getTime() : NaN;
                 if (alerta.fimOffline) {
                     fim = new Date(alerta.fimOffline).getTime()
@@ -191,8 +211,13 @@ async function formatarEquipesServidor(eqServidor, usuario) {
 
                 if (Number.isFinite(inicio) && Number.isFinite(fim) && fim > inicio) {
                     downtimeMs = fim - inicio;
-                    downtime += downtimeMs;
                 }
+
+                if (downtimeMs === 0 && alerta.tempoAtivo > 0) {
+                    downtimeMs = alerta.tempoAtivo;
+                }
+
+                downtime += downtimeMs;
             }
 
             const comp = alertasServidor[j].componente;
@@ -227,6 +252,12 @@ async function formatarEquipesServidor(eqServidor, usuario) {
                     statusParametro.push('amarelo-atencao');
                 }
             }
+
+            if (porcentagem >= LIMITE_DOWNTIME) {
+                ativo = false
+            } else {
+                ativo = true
+            }
             
             // Fórmula de risco de downtime que consideram o tempo ativo do alerta, a porcentagem de uso e um modificador temporal (0.5)
             riscoDowntime += porcentagem * (1 + 0.5 * (Math.log1p(tempoAtivo)))
@@ -238,6 +269,11 @@ async function formatarEquipesServidor(eqServidor, usuario) {
         downtime = downtime / 60000;
         
         statusParametro = statusParametro ? statusParametro : 'verde-ativo';
+
+        const categorias = alertasServidor.map(a => a.statusCategoria);
+        const sttsCategoria = categorias.length > 0 && categorias.every(c => c === 'done')
+            ? 'done'
+            : 'ativo';
         
         jsonServidores.push(
             {
@@ -245,8 +281,8 @@ async function formatarEquipesServidor(eqServidor, usuario) {
                 'kans': kans,
                 'servidor': eqServidor[i].nome,
                 'equipe': eqServidor[i].equipes[0],
-                'alertas_ativos': alertasServidor.length,
-                'prejuizo_estimado': alertasServidor.length,
+                'alertas_ativos': alertasAtivos.length,
+                'prejuizo_estimado': alertasAtivos.length,
                 'vDowntime': eqServidor[i].valorDowntime,
                 'qtdCriticos': qtdCriticos,
                 'qtdAtencao': qtdAtencao,
@@ -254,7 +290,8 @@ async function formatarEquipesServidor(eqServidor, usuario) {
                 'risco_downtime': riscoDowntime,
                 'risco_total': riscoTotal,
                 'ativo': ativo,
-                'sttsParametro': statusParametro[statusParametro.length - 1]
+                'sttsParametro': statusParametro[statusParametro.length - 1],
+                'sttsCategoria': sttsCategoria
             }
         );
         
@@ -276,11 +313,14 @@ async function formatarEquipesServidor(eqServidor, usuario) {
 
     jsonServidores.sort((a, b) => b.risco_downtime - a.risco_downtime);
 
-    listarServidoresPorSeveridade(jsonServidores);
 
-    carregarMatrizDeRisco(jsonServidores);
+    let jsonServidoresFiltrado = jsonServidores.filter(i => i.sttsCategoria !== 'done');
 
-    carregarDispAnual(jsonServidores);
+    listarServidoresPorSeveridade(jsonServidoresFiltrado);
+
+    carregarMatrizDeRisco(jsonServidoresFiltrado, usuario);
+
+    carregarDispAnual(jsonServidores, usuario);
     
     carregarPareto(jsonServidores);
 
@@ -298,7 +338,7 @@ async function formatarEquipesServidor(eqServidor, usuario) {
 // GRÁFICO DE BARRAS - ORÇAMENTO DE INDISPONIBILIDADE ANUAL -------------
 // ----------------------------------------------------------------------
 
-async function carregarDispAnual(listaServidores) {
+async function carregarDispAnual(listaServidores, usuario) {
     
     let totalDowntime = 0;
     
@@ -312,14 +352,14 @@ async function carregarDispAnual(listaServidores) {
     // Definição do json de consumo
     const dispAnual = [
         {
-            'tempoDispAnualMin': totalDowntime  / 60000 
+            'tempoDispAnualMin': totalDowntime
         }
     ]
     
     // Variáveis de tratamento
     let tempoDispAnualMin = dispAnual[0].tempoDispAnualMin;
     kpiUptime(tempoDispAnualMin);
-    kpiPrejuizos(listaServidores, tempoDispAnualMin);
+    kpiPrejuizos(listaServidores, tempoDispAnualMin, usuario);
     let tempoMinTotais = 526;
     let tempDispAnualPercent = (tempoDispAnualMin * 100) / tempoMinTotais;
     tempDispAnualPercent = Math.round(tempDispAnualPercent)
@@ -338,6 +378,9 @@ async function carregarDispAnual(listaServidores) {
     // Variáveis para innerHTML
     let idConsumido = document.getElementById('grafic-disp-consumido')
     let idRestante = document.getElementById('grafic-disp-restante')
+
+    let qtdRestante = 0;
+    let qtdConsumido = 0;
     
     // Condições para formatação
     if (qtdConsumidoHoras < 1) {
@@ -350,6 +393,11 @@ async function carregarDispAnual(listaServidores) {
         qtdRestante = `${parseInt(qtdRestanteMin)}min`
     } else {
         qtdRestante = `${parseInt(qtdRestanteHoras)}h${parseInt(qtdRestanteMin)}min`
+    }
+
+    if (restante < 0) {
+        restante = 0;
+        tempDispAnualPercent = 100;
     }
     
     // Inserção dos valores em innerHTML
@@ -382,8 +430,7 @@ async function carregarDispAnual(listaServidores) {
             label: 'Consumido',
             data: [tempDispAnualPercent],
             backgroundColor: cor_consumido,
-            // início rente ao eixo: nada de canto arredondado na esquerda
-            borderRadius: 0,
+            borderRadius: 12,
             borderSkipped: false
         },
         {
@@ -391,7 +438,7 @@ async function carregarDispAnual(listaServidores) {
             data: [restante],
             backgroundColor: '#170F38',
             // só a ponta direita arredondada (estilo pílula)
-            borderRadius: { topLeft: 0, bottomLeft: 0, topRight: 12, bottomRight: 12 },
+            borderRadius: 12,
             borderSkipped: false,
             borderColor: '#5C6288',
             borderWidth: 1
@@ -434,13 +481,10 @@ async function carregarPareto(listaServidores) {
         for (let j = 0; j < s.problemas.length; j++) {
             let c = s.problemas[j]
 
-            // ignora "N/A" (string) e entradas sem componente/downtime válido
-            if (!c || typeof c !== 'object' || !c.comp || c.comp === 'N/A') continue;
-
             let indice = -1;
 
             for (let k = 0; k < componentes.length; k++) {
-                if (componentes[k].comp === c.comp) {
+                if (componentes[k].comp == c.comp) {
                     indice = k;
                     break;
                 }
@@ -448,7 +492,7 @@ async function carregarPareto(listaServidores) {
 
             const minutos = Number(c.downtime) || 0;
 
-            if (indice !== -1) {
+            if (indice != -1) {
                 componentes[indice].prejuizo += minutos;
             } else {
                 componentes.push({
@@ -456,6 +500,7 @@ async function carregarPareto(listaServidores) {
                     'prejuizo': minutos
                 });
             }
+            
         }
     }
 
@@ -479,33 +524,22 @@ async function carregarPareto(listaServidores) {
     let linhaAcumulada = [];
     
     // Função de tratamento
-    function tratarPrejuizoComponente(prejuizoComponente) {
-        for (let i = 0; i < prejuizoComponente.length; i++) {
-            componente.push(prejuizoComponente[i].comp)
-            prejuizo.push(prejuizoComponente[i].prejuizo)
-    
-            if (prejuAcumulado.length == 0) {
-                prejuAcumulado.push(prejuizoComponente[i].prejuizo);
-            } else {
-                prejuAcumulado.push(prejuAcumulado[i - 1] + prejuizoComponente[i].prejuizo);
-            }
-        }
-        
-        const total = Number(prejuAcumulado[prejuAcumulado.length - 1]) || 0;
-        for (let i = 0; i < prejuAcumulado.length; i++) {
-            linhaAcumulada.push(total > 0
-                ? Number(((prejuAcumulado[i] / total) * 100).toFixed(2))
-                : 0);
-        }
+    for (let i = 0; i < prejuizoComponente.length; i++) {
+        componente.push(prejuizoComponente[i].comp)
+        prejuizo.push(prejuizoComponente[i].prejuizo)
 
-        console.log('Pareto -> componentes:', componente);
-        console.log('Pareto -> prejuízo (R$):', prejuizo);
-        console.log('Pareto -> % acumulada:', linhaAcumulada);
-    
-        return componente, prejuizo, prejuAcumulado;
+        if (prejuAcumulado.length == 0) {
+            prejuAcumulado.push(prejuizoComponente[i].prejuizo);
+        } else {
+            prejuAcumulado.push(prejuAcumulado[i - 1] + prejuizoComponente[i].prejuizo);
+        }
     }
     
-    tratarPrejuizoComponente(prejuizoComponente);
+    let  total = Number(prejuAcumulado[prejuAcumulado.length - 1]) || 0;
+    for (let i = 0; i < prejuAcumulado.length; i++) {
+        linhaAcumulada.push(total > 0 ? Number(((prejuAcumulado[i] / total) * 100).toFixed(2)) : 0);
+    }
+
     
     const ctx_disp = document.getElementById('g-dash-comp-prej');
     
@@ -571,7 +605,7 @@ async function carregarPareto(listaServidores) {
                     ticks: {
                         color: '#5C6288',
                         font: { family: 'allerta', size: 14, weight: 'normal' },
-                        stepSize: 15000
+                        stepSize: (linhaAcumulada[linhaAcumulada.length]/5)
                     },
                     border: {
                         display: true,
@@ -648,10 +682,12 @@ async function carregarPareto(listaServidores) {
 
 
 
-async function carregarMatrizDeRisco(listaServidores) {
+async function carregarMatrizDeRisco(listaServidores, usuario) {
+    const user = usuario ? JSON.parse(usuario) : console.error("Id do usuário não encontrado");
+    const idEmp = user ? user.idEmpresa : console.error("Id da empresa não encontrado");
+    
     // Definição do json de consumo
-
-    let mttr = 120;
+    let mttr = await receberMttr(idEmp);
 
     const criticidadePrejuizo = listaServidores;
     
@@ -667,7 +703,7 @@ async function carregarMatrizDeRisco(listaServidores) {
     function tratarCriticidadePrejuizo(criticidadePrejuizo) {
         for (let i = 0; i < criticidadePrejuizo.length; i++) {
 
-            let prejuizo_estimado = (criticidadePrejuizo[i].alertas_ativos * mttr) * criticidadePrejuizo[i].prejuizo_estimado
+            let prejuizo_estimado = (criticidadePrejuizo[i].alertas_ativos * mttr) * (criticidadePrejuizo[i].vDowntime / 60)
 
             let sttsParametro = criticidadePrejuizo[i].sttsParametro ?? 'verde-ativo';
 
@@ -837,7 +873,6 @@ async function listarServidoresPorSeveridade(listaServidores) {
     let equipe_lista = [];
     let risco_queda = [];
     let alertas_ativos = [];
-    let prejuizo_estimado = [];
     let kans = [];
     let problema = [];
     let sttsParametro = [];
@@ -854,12 +889,11 @@ async function listarServidoresPorSeveridade(listaServidores) {
             equipe_lista.push(listaServidores[i].equipe)
             risco_queda.push(parseInt(listaServidores[i].risco_downtime))
             alertas_ativos.push(listaServidores[i].alertas_ativos)
-            prejuizo_estimado.push(listaServidores[i].prejuizo_estimado)
             kans.push(listaServidores[i].kans)
             problema.push(problemas)
             sttsParametro.push(listaServidores[i].sttsParametro)
         }
-        return id_lista, servidor_lista, equipe_lista, risco_queda, alertas_ativos, prejuizo_estimado, kans, problema, sttsParametro;
+        return id_lista, servidor_lista, equipe_lista, risco_queda, alertas_ativos, kans, problema, sttsParametro;
     }
     tratarListaServidores(listaServidores);
 
@@ -873,11 +907,15 @@ async function listarServidoresPorSeveridade(listaServidores) {
 
         let problemas = problema[i];
 
+        if (kans[i].length == 0) {
+            continue;
+        }
+
         lista.innerHTML += `
                             <tr>
                                 <td>${id_lista[i]}</td>
                                 <td>${servidor_lista[i]}</td>
-                                <td>${equipe_lista[i]}</td>
+                                <td>${equipe_lista[i] ? equipe_lista[i] : "--"}</td>
                                 <td class="td-barra">
                                     <p>${risco_queda[i]}%</p> 
                                     <div class="barra-fundo">
@@ -911,11 +949,11 @@ function kpiServidoresAtivos(listaServidores) {
 
     let qtdAtivos = listaServidores.length;
 
-    // for (let i = 0; i < listaServidores.length; i++) {
-    //     if (listaServidores[i].ativo == false) {
-    //         qtdAtivos--;
-    //     }
-    // }
+    for (let i = 0; i < listaServidores.length; i++) {
+        if (listaServidores[i].ativo == false) {
+            qtdAtivos--;
+        }
+    }
     
     let sAtivos = qtdAtivos;
     let sTotais = listaServidores.length;
@@ -954,12 +992,7 @@ function kpiServidoresAtivos(listaServidores) {
 
 async function kpiUptime(dispAnual) {
     // KPI -- UPTIME ATUAL
-    const uptimeEmMinutos = [
-        {
-            'uptimeMin': dispAnual
-        }
-    ]
-    
+
     let inicioAno = new Date(new Date().getFullYear(), 0, 1);
     let minutosDecorridos = (Date.now() - inicioAno.getTime()) / 60000;
     let uptimeAtualPercent = ((minutosDecorridos - dispAnual) / minutosDecorridos) * 100;   
@@ -1062,9 +1095,7 @@ async function kpiMtbf(infosJira, usuario) {
     let kpiMtbfMin = mtbfMin % 60;
     let kpiMtbfHoras = mtbfMin / 60;
     
-    let mtbfComparado = temComparativo && mtbfMin > 0
-        ? ((mtbfAnterior * 100) / mtbfMin) - 100
-        : 0;
+    let mtbfComparado = temComparativo && mtbfMin > 0 ? ((mtbfAnterior * 100) / mtbfMin) - 100 : 0;
     
     if (kpiMtbfHoras < 1) {
         kpiMtbf.innerHTML = `${kpiMtbfMin.toFixed(0)}min`
@@ -1083,7 +1114,7 @@ async function kpiMtbf(infosJira, usuario) {
         kpiMtbfPercent.classList.remove('cor_vermelha')
         kpiMtbfBorder.style.borderColor = '#3DDC84'
     } else if (mtbfComparado < 0) {
-        kpiMtbfPercent.innerHTML = `${mtbfComparado.toFixed(1)}% mais lenta`
+        kpiMtbfPercent.innerHTML = `${Math.abs(mtbfComparado).toFixed(1)}% mais lenta`
         kpiMtbfPercent.classList.add('cor_vermelha')
         kpiMtbfPercent.classList.remove('cor_verde')
         kpiMtbfBorder.style.borderColor = '#FF5C5C'
@@ -1096,13 +1127,19 @@ async function kpiMtbf(infosJira, usuario) {
 }
 
 
-async function kpiPrejuizos(listaServidores, downtime) {
+async function kpiPrejuizos(listaServidores, downtime, usuario) {
     let alertasTotais = 0;
     let vDowntime = listaServidores[0].vDowntime;
 
     for (let i = 0; i < listaServidores.length; i++) {
         alertasTotais += listaServidores[i].alertas_ativos;
-    }
+    }    
+
+    const user = usuario ? JSON.parse(usuario) : console.error("Id do usuário não encontrado");
+    const idEmp = user ? user.idEmpresa : console.error("Id da empresa não encontrado");
+    
+    // Definição do json de consumo
+    let mttr = await receberMttr(idEmp);
     
 
     // KPI -- PREJUÍZO ATUAL X PREJUÍZO ESTIMADO
@@ -1111,12 +1148,9 @@ async function kpiPrejuizos(listaServidores, downtime) {
             'qtdAlertas': alertasTotais,
             'precoDowntime': vDowntime,
             'downtimeAtualMin': downtime,
-            'mttr': 93
+            'mttr': mttr
         }
     ]
-    
-    console.log(downtime);
-    
     
     qtdAlertas = prejuizoAtualEEstimado[0].qtdAlertas
     precoDowntime = prejuizoAtualEEstimado[0].precoDowntime
@@ -1133,8 +1167,11 @@ async function kpiPrejuizos(listaServidores, downtime) {
     
     if (downtimeHoras < 1) {
         kpiDowntimeA.innerHTML = `Downtime: ${Math.floor(downtimeMin)}min`
+        if (downtimeMin <= 1) {
+            kpiDowntimeA.innerHTML = `Downtime: ${downtimeAtualMin.toFixed(2)}s`
+        }
     } else {
-        kpiDowntimeA.innerHTML = `Downtime: ${Math.floor(downtimeHoras)}h${downtimeMin}min`
+        kpiDowntimeA.innerHTML = `Downtime: ${Math.floor(downtimeHoras)}h${Math.floor(downtimeMin)}min`
     }
     
     let precoDowntimeMin = precoDowntime / 60;
