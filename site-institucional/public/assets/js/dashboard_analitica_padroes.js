@@ -219,9 +219,9 @@ function atualizarDashboard() {
     preencherSelect('periodo_importante', Object.keys(NOMES_CURTOS).map(function (p) { return { valor: p, texto: NOMES_CURTOS[p] + (p === 'almoco' ? ' 12h–14h' : p === 'jantar' ? ' 18h–20h' : '') + (dados.aumento[p].suficiente ? '' : ' · sem base') }; }), escolhasManuais.periodo_importante && dados.aumento[elemento('periodo_importante').value] && dados.aumento[elemento('periodo_importante').value].suficiente ? undefined : dados.padrao.periodo);
 
     texto('modo_dados', dados.fonte === 'local' ? '' : '');
-    texto('fonte_texto', (dados.fonte === 'local' ? 'Gold local' : 'Gold no S3') + ' · gerada em ' +
+    texto('fonte_texto', (dados.fonte === 'local' ? '' : '') + '' +
         (dados.gerado_em ? new Date(dados.gerado_em).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : 'data não informada') +
-        ' · métricas calculadas pela API.');
+        '');
     texto('periodo_texto', dados.coleta.amostras
         ? 'Janela: ' + dataCurta(dados.periodo.inicio) + ' a ' + dataCurta(dados.periodo.fim) + '/' + dados.periodo.fim.slice(0, 4) + ' · horário de São Paulo'
         : 'Sem histórico para este servidor');
