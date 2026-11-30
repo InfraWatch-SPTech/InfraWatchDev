@@ -4,148 +4,251 @@ var database = require("../database/config");
 
 
 
-// Retorna o filtro de datas com base no período selecionado
-function montarFiltroPeriodo(periodo, campoData)
+// Retorna o SQL da janela do período selecionado
+// Hoje = últimos 1 dia, 7 dias = últimos 7 dias, 30 dias = últimos 30 dias
+function inicioPeriodoSql(periodo)
 {
-  var campo = campoData || 'a.criado_em';
-
   if (periodo === '7d')
   {
-    return ` AND ${campo} >= DATE_SUB(CURDATE(), INTERVAL 6 DAY) `;
+    return 'DATE_SUB(NOW(), INTERVAL 7 DAY)';
   }
 
   if (periodo === '30d')
   {
-    return ` AND ${campo} >= DATE_SUB(CURDATE(), INTERVAL 29 DAY) `;
+    return 'DATE_SUB(NOW(), INTERVAL 30 DAY)';
   }
 
-  return ` AND ${campo} >= CURDATE() `;
+  return 'DATE_SUB(NOW(), INTERVAL 1 DAY)';
 }
 
 
 
-// Função que retorna a quantidade de alertas críticos em aberto da empresa
+// Retorna o início da janela anterior do mesmo tamanho
+function inicioPeriodoAnteriorSql(periodo)
+{
+  if (periodo === '7d')
+  {
+    return 'DATE_SUB(NOW(), INTERVAL 14 DAY)';
+  }
+
+  if (periodo === '30d')
+  {
+    return 'DATE_SUB(NOW(), INTERVAL 60 DAY)';
+  }
+
+  return 'DATE_SUB(NOW(), INTERVAL 2 DAY)';
+}
+
+
+
+// Retorna o rótulo do comparativo exibido na tela
+function rotuloComparativoSql(periodo)
+{
+  if (periodo === '7d')
+  {
+    return "'vs. 7 dias anteriores'";
+  }
+
+  if (periodo === '30d')
+  {
+    return "'vs. 30 dias anteriores'";
+  }
+
+  return "CONCAT('vs. ontem até ', DATE_FORMAT(NOW(), '%H:%i'))";
+}
+
+
+
+// KPI: quantidade de críticos em aberto + comparativo
 function kpiCriticosAbertos(fkEmpresa, periodo)
 {
-  var filtroPeriodo = montarFiltroPeriodo(periodo, 'a.criado_em');
+  var inicioPeriodo = inicioPeriodoSql(periodo);
+  var inicioAnterior = inicioPeriodoAnteriorSql(periodo);
+  var rotulo = rotuloComparativoSql(periodo);
 
   var instrucaoSql = `
-    SELECT COUNT(*) AS criticos_abertos
-    FROM alerta a
-    JOIN equipamento e
-      ON e.idEquipamento = a.fkEquipamento
-    WHERE e.fkEmpresa = ${fkEmpresa}
-      AND a.tipo_alerta = 'CRITICO'
-      AND a.resolvido_em IS NULL
-      ${filtroPeriodo};
+    SELECT
+      (
+        SELECT COUNT(*)
+        FROM alerta a
+        JOIN equipamento e
+          ON e.idEquipamento = a.fkEquipamento
+        WHERE e.fkEmpresa = ?
+          AND a.tipo_alerta = 'CRITICO'
+          AND a.resolvido_em IS NULL
+          AND a.criado_em >= ${inicioPeriodo}
+      ) AS atual,
+      (
+        SELECT COUNT(*)
+        FROM alerta a
+        JOIN equipamento e
+          ON e.idEquipamento = a.fkEquipamento
+        WHERE e.fkEmpresa = ?
+          AND a.tipo_alerta = 'CRITICO'
+          AND a.criado_em >= ${inicioAnterior}
+          AND a.criado_em < ${inicioPeriodo}
+          AND (a.resolvido_em IS NULL OR a.resolvido_em > ${inicioPeriodo})
+      ) AS anterior,
+      ${rotulo} AS ref_label;
   `;
 
-  // COUNT(*) -> conta quantos alertas existem na consulta
-  // JOIN equipamento -> pega somente os alertas dos equipamentos da empresa informada
-  // tipo_alerta = 'CRITICO' -> filtra apenas alertas críticos
-  // resolvido_em IS NULL -> considera apenas alertas ainda em aberto
-
-  // Exibe a query montada no terminal
+  // atual -> críticos em aberto no período atual
+  // anterior -> críticos em aberto no snapshot anterior
+  // ref_label -> texto do comparativo exibido na tela
   console.log("Executando a instrução SQL: \n" + instrucaoSql);
-
-  // Executa a query no banco e retorna o resultado
-  return database.executar(instrucaoSql);
+  return database.executar(instrucaoSql, [fkEmpresa, fkEmpresa]);
 }
 
 
 
-// Função que retorna a quantidade de alertas fora do SLA da empresa
+// KPI: alertas fora do SLA + comparativo + abertos fora do prazo
 function kpiForaSla(fkEmpresa, periodo)
 {
-  var filtroPeriodo = montarFiltroPeriodo(periodo, 'a.criado_em');
+  var inicioPeriodo = inicioPeriodoSql(periodo);
+  var inicioAnterior = inicioPeriodoAnteriorSql(periodo);
+  var rotulo = rotuloComparativoSql(periodo);
 
   var instrucaoSql = `
-    SELECT COUNT(*) AS fora_sla
-    FROM alerta a
-    JOIN equipamento e
-      ON e.idEquipamento = a.fkEquipamento
-    JOIN empresa emp
-      ON emp.idEmpresa = e.fkEmpresa
-    WHERE e.fkEmpresa = ${fkEmpresa}
-      AND TIMESTAMPDIFF(MINUTE, a.criado_em, COALESCE(a.resolvido_em, NOW())) > emp.sla_resolucao
-      ${filtroPeriodo};
+    SELECT
+      (
+        SELECT COUNT(*)
+        FROM alerta a
+        JOIN equipamento e
+          ON e.idEquipamento = a.fkEquipamento
+        JOIN empresa emp
+          ON emp.idEmpresa = e.fkEmpresa
+        WHERE e.fkEmpresa = ?
+          AND a.criado_em >= ${inicioPeriodo}
+          AND TIMESTAMPDIFF(MINUTE, a.criado_em, COALESCE(a.resolvido_em, NOW())) > emp.sla_resolucao
+      ) AS atual,
+      (
+        SELECT COUNT(*)
+        FROM alerta a
+        JOIN equipamento e
+          ON e.idEquipamento = a.fkEquipamento
+        JOIN empresa emp
+          ON emp.idEmpresa = e.fkEmpresa
+        WHERE e.fkEmpresa = ?
+          AND a.criado_em >= ${inicioAnterior}
+          AND a.criado_em < ${inicioPeriodo}
+          AND TIMESTAMPDIFF(MINUTE, a.criado_em, COALESCE(a.resolvido_em, ${inicioPeriodo})) > emp.sla_resolucao
+      ) AS anterior,
+      (
+        SELECT COUNT(*)
+        FROM alerta a
+        JOIN equipamento e
+          ON e.idEquipamento = a.fkEquipamento
+        JOIN empresa emp
+          ON emp.idEmpresa = e.fkEmpresa
+        WHERE e.fkEmpresa = ?
+          AND a.criado_em >= ${inicioPeriodo}
+      ) AS criados_periodo,
+      (
+        SELECT COUNT(*)
+        FROM alerta a
+        JOIN equipamento e
+          ON e.idEquipamento = a.fkEquipamento
+        JOIN empresa emp
+          ON emp.idEmpresa = e.fkEmpresa
+        WHERE e.fkEmpresa = ?
+          AND a.criado_em >= ${inicioPeriodo}
+          AND a.resolvido_em IS NULL
+          AND TIMESTAMPDIFF(MINUTE, a.criado_em, NOW()) > emp.sla_resolucao
+      ) AS abertos_fora,
+      ${rotulo} AS ref_label;
   `;
 
-  // COUNT(*) -> conta quantos alertas estão fora do SLA
-  // TIMESTAMPDIFF(MINUTE, a.criado_em, COALESCE(a.resolvido_em, NOW())) -> calcula o tempo do alerta em minutos
-  // COALESCE(a.resolvido_em, NOW()) -> usa a data de resolução ou a hora atual se ainda estiver aberto
-  // > emp.sla_resolucao -> retorna somente alertas que passaram do SLA da empresa
-
-  // Exibe a query montada no terminal
+  // atual -> alertas fora do SLA no período atual
+  // anterior -> alertas fora do SLA no snapshot anterior
+  // abertos_fora -> parte dos atuais que ainda estão abertos
   console.log("Executando a instrução SQL: \n" + instrucaoSql);
-
-  // Executa a query no banco e retorna o resultado
-  return database.executar(instrucaoSql);
+  return database.executar(instrucaoSql, [fkEmpresa, fkEmpresa, fkEmpresa, fkEmpresa]);
 }
 
 
 
-// Função que retorna o tempo medio de resolução dos alertas da empresa
+// KPI: tempo médio de resolução + comparativo
 function kpiTempoMedio(fkEmpresa, periodo)
 {
-  var filtroPeriodo = montarFiltroPeriodo(periodo, 'a.criado_em');
+  var inicioPeriodo = inicioPeriodoSql(periodo);
+  var inicioAnterior = inicioPeriodoAnteriorSql(periodo);
+  var rotulo = rotuloComparativoSql(periodo);
 
   var instrucaoSql = `
-    SELECT ROUND(AVG(TIMESTAMPDIFF(MINUTE, a.criado_em, a.resolvido_em)), 0) AS tempo_medio
-    FROM alerta a
-    JOIN equipamento e
-      ON e.idEquipamento = a.fkEquipamento
-    WHERE e.fkEmpresa = ${fkEmpresa}
-      AND a.resolvido_em IS NOT NULL
-      ${filtroPeriodo};
+    SELECT
+      (
+        SELECT ROUND(AVG(TIMESTAMPDIFF(MINUTE, a.criado_em, a.resolvido_em)), 0)
+        FROM alerta a
+        JOIN equipamento e
+          ON e.idEquipamento = a.fkEquipamento
+        WHERE e.fkEmpresa = ?
+          AND a.resolvido_em IS NOT NULL
+          AND a.resolvido_em >= ${inicioPeriodo}
+      ) AS atual,
+      (
+        SELECT ROUND(AVG(TIMESTAMPDIFF(MINUTE, a.criado_em, a.resolvido_em)), 0)
+        FROM alerta a
+        JOIN equipamento e
+          ON e.idEquipamento = a.fkEquipamento
+        WHERE e.fkEmpresa = ?
+          AND a.resolvido_em IS NOT NULL
+          AND a.resolvido_em >= ${inicioAnterior}
+          AND a.resolvido_em < ${inicioPeriodo}
+      ) AS anterior,
+      ${rotulo} AS ref_label;
   `;
 
-  // AVG(...) -> calcula a média do tempo de resolução dos alertas
-  // TIMESTAMPDIFF(MINUTE, a.criado_em, a.resolvido_em) -> calcula o tempo entre abertura e resolução
-  // resolvido_em IS NOT NULL -> considera apenas alertas já resolvidos
-  // ROUND(..., 0) -> arredonda o valor para minutos inteiros
-
-  // Exibe a query montada no terminal
+  // atual -> média dos resolvidos no período atual
+  // anterior -> média dos resolvidos até o snapshot anterior
   console.log("Executando a instrução SQL: \n" + instrucaoSql);
-
-  // Executa a query no banco e retorna o resultado
-  return database.executar(instrucaoSql);
+  return database.executar(instrucaoSql, [fkEmpresa, fkEmpresa]);
 }
 
 
 
-// Função que retorna a quantidade de alertas em aberto da empresa
+// KPI: alertas em aberto + comparativo
 function kpiAbertos(fkEmpresa, periodo)
 {
-  var filtroPeriodo = montarFiltroPeriodo(periodo, 'a.criado_em');
+  var inicioPeriodo = inicioPeriodoSql(periodo);
+  var inicioAnterior = inicioPeriodoAnteriorSql(periodo);
+  var rotulo = rotuloComparativoSql(periodo);
 
   var instrucaoSql = `
-    SELECT COUNT(*) AS alertas_abertos
-    FROM alerta a
-    JOIN equipamento e
-      ON e.idEquipamento = a.fkEquipamento
-    WHERE e.fkEmpresa = ${fkEmpresa}
-      AND a.resolvido_em IS NULL
-      ${filtroPeriodo};
+    SELECT
+      (
+        SELECT COUNT(*)
+        FROM alerta a
+        JOIN equipamento e
+          ON e.idEquipamento = a.fkEquipamento
+        WHERE e.fkEmpresa = ?
+          AND a.resolvido_em IS NULL
+          AND a.criado_em >= ${inicioPeriodo}
+      ) AS atual,
+      (
+        SELECT COUNT(*)
+        FROM alerta a
+        JOIN equipamento e
+          ON e.idEquipamento = a.fkEquipamento
+        WHERE e.fkEmpresa = ?
+          AND a.criado_em >= ${inicioAnterior}
+          AND a.criado_em < ${inicioPeriodo}
+          AND (a.resolvido_em IS NULL OR a.resolvido_em > ${inicioPeriodo})
+      ) AS anterior,
+      ${rotulo} AS ref_label;
   `;
 
-  // COUNT(*) -> conta os alertas em aberto
-  // resolvido_em IS NULL -> considera somente alertas ainda não resolvidos
-  // JOIN equipamento -> garante que a contagem fique limitada à empresa informada
-
-  // Exibe a query montada no terminal
+  // atual -> alertas em aberto no período atual
+  // anterior -> alertas em aberto no snapshot anterior
   console.log("Executando a instrução SQL: \n" + instrucaoSql);
-
-  // Executa a query no banco e retorna o resultado
-  return database.executar(instrucaoSql);
+  return database.executar(instrucaoSql, [fkEmpresa, fkEmpresa]);
 }
 
 
 
-// Função que retorna onde estão os alertas em aberto da empresa
+// Gráfico: onde estão os alertas em aberto
 function graficoOndeEstao(fkEmpresa, periodo)
 {
-  var filtroPeriodo = montarFiltroPeriodo(periodo, 'a.criado_em');
+  var inicioPeriodo = inicioPeriodoSql(periodo);
 
   var instrucaoSql = `
     SELECT
@@ -162,51 +265,123 @@ function graficoOndeEstao(fkEmpresa, periodo)
       ON a.fkEquipamento = e.idEquipamento
      AND a.fkComponente = p.fkComponente
      AND a.resolvido_em IS NULL
-     ${filtroPeriodo}
-    WHERE e.fkEmpresa = ${fkEmpresa}
+     AND a.criado_em >= ${inicioPeriodo}
+    WHERE e.fkEmpresa = ?
     GROUP BY c.nome
     ORDER BY total DESC, c.nome;
   `;
 
-  // c.nome AS componente -> separa os alertas por componente
-  // a.tipo_alerta -> separa por severidade do alerta
-  // COUNT(*) -> conta quantos alertas existem em cada grupo
-  // GROUP BY c.nome, a.tipo_alerta -> agrupa os resultados por componente e tipo
-  // ORDER BY total DESC -> mostra primeiro os componentes com mais alertas
-
-  // Exibe a query montada no terminal
+  // critico -> quantos alertas críticos em aberto o componente tem
+  // atencao -> quantos alertas de atenção em aberto o componente tem
+  // total -> soma das duas severidades
   console.log("Executando a instrução SQL: \n" + instrucaoSql);
-
-  // Executa a query no banco e retorna o resultado
-  return database.executar(instrucaoSql);
+  return database.executar(instrucaoSql, [fkEmpresa]);
 }
 
 
 
-// Função que retorna o fluxo de alertas da empresa
+// Gráfico: entrada x saída de alertas por período
 function graficoFluxo(fkEmpresa, periodo)
 {
-  var filtroCriados = montarFiltroPeriodo(periodo, 'a.criado_em');
-  var filtroResolvidos = montarFiltroPeriodo(periodo, 'a.resolvido_em');
-  var agrupamentoCriados = 'DATE_FORMAT(a.criado_em, "%d/%m %Hh")';
-  var agrupamentoResolvidos = 'DATE_FORMAT(a.resolvido_em, "%d/%m %Hh")';
+  var inicioPeriodo = inicioPeriodoSql(periodo);
+  var grupoCriados = 'DATE_FORMAT(a.criado_em, "%d/%m %Hh")';
+  var grupoResolvidos = 'DATE_FORMAT(a.resolvido_em, "%d/%m %Hh")';
   var ordemCriados = 'DATE_FORMAT(a.criado_em, "%Y-%m-%d %H:00:00")';
   var ordemResolvidos = 'DATE_FORMAT(a.resolvido_em, "%Y-%m-%d %H:00:00")';
 
   if (periodo === '7d')
   {
-    agrupamentoCriados = 'DATE_FORMAT(a.criado_em, "%d/%m")';
-    agrupamentoResolvidos = 'DATE_FORMAT(a.resolvido_em, "%d/%m")';
+    grupoCriados = 'DATE_FORMAT(a.criado_em, "%d/%m")';
+    grupoResolvidos = 'DATE_FORMAT(a.resolvido_em, "%d/%m")';
     ordemCriados = 'DATE(a.criado_em)';
     ordemResolvidos = 'DATE(a.resolvido_em)';
   }
 
   if (periodo === '30d')
   {
-    agrupamentoCriados = 'CONCAT(DATE_FORMAT(DATE_SUB(a.criado_em, INTERVAL WEEKDAY(a.criado_em) DAY), "%d/%m"), "–", DATE_FORMAT(DATE_ADD(DATE_SUB(a.criado_em, INTERVAL WEEKDAY(a.criado_em) DAY), INTERVAL 6 DAY), "%d/%m"))';
-    agrupamentoResolvidos = 'CONCAT(DATE_FORMAT(DATE_SUB(a.resolvido_em, INTERVAL WEEKDAY(a.resolvido_em) DAY), "%d/%m"), "–", DATE_FORMAT(DATE_ADD(DATE_SUB(a.resolvido_em, INTERVAL WEEKDAY(a.resolvido_em) DAY), INTERVAL 6 DAY), "%d/%m"))';
-    ordemCriados = 'DATE_SUB(a.criado_em, INTERVAL WEEKDAY(a.criado_em) DAY)';
-    ordemResolvidos = 'DATE_SUB(a.resolvido_em, INTERVAL WEEKDAY(a.resolvido_em) DAY)';
+    var inicio30d = 'DATE_SUB(NOW(), INTERVAL 30 DAY)';
+    var inicio28d = 'DATE_SUB(CURDATE(), INTERVAL 27 DAY)';
+    var inicio21d = 'DATE_SUB(CURDATE(), INTERVAL 20 DAY)';
+    var inicio14d = 'DATE_SUB(CURDATE(), INTERVAL 13 DAY)';
+    var inicio7d = 'DATE_SUB(CURDATE(), INTERVAL 6 DAY)';
+
+    var fim29d = 'DATE_SUB(CURDATE(), INTERVAL 28 DAY)';
+    var fim22d = 'DATE_SUB(CURDATE(), INTERVAL 21 DAY)';
+    var fim15d = 'DATE_SUB(CURDATE(), INTERVAL 14 DAY)';
+    var fim8d = 'DATE_SUB(CURDATE(), INTERVAL 7 DAY)';
+    var fimHoje = 'CURDATE()';
+
+    var inicioBloco = 'b.inicio_bloco';
+    var fimBloco = 'b.fim_bloco';
+
+    var blocosSql = `
+      WITH blocos AS (
+        SELECT 0 AS ordem, ${inicio30d} AS inicio_bloco, ${fim29d} AS fim_bloco,
+               CONCAT(DATE_FORMAT(${inicio30d}, '%d/%m'), '–', DATE_FORMAT(${fim29d}, '%d/%m')) AS periodo,
+               2 AS dias
+        UNION ALL
+        SELECT 1, ${inicio28d}, ${fim22d},
+               CONCAT(DATE_FORMAT(${inicio28d}, '%d/%m'), '–', DATE_FORMAT(${fim22d}, '%d/%m')),
+               7
+        UNION ALL
+        SELECT 2, ${inicio21d}, ${fim15d},
+               CONCAT(DATE_FORMAT(${inicio21d}, '%d/%m'), '–', DATE_FORMAT(${fim15d}, '%d/%m')),
+               7
+        UNION ALL
+        SELECT 3, ${inicio14d}, ${fim8d},
+               CONCAT(DATE_FORMAT(${inicio14d}, '%d/%m'), '–', DATE_FORMAT(${fim8d}, '%d/%m')),
+               7
+        UNION ALL
+        SELECT 4, ${inicio7d}, ${fimHoje},
+               CONCAT(DATE_FORMAT(${inicio7d}, '%d/%m'), '–', DATE_FORMAT(${fimHoje}, '%d/%m')),
+               7
+      )
+      SELECT
+        periodo,
+        ordem,
+        dias,
+        SUM(criados) AS criados,
+        SUM(resolvidos) AS resolvidos
+      FROM (
+      SELECT
+        b.periodo,
+        b.ordem,
+        b.dias,
+        SUM(CASE WHEN e.idEquipamento IS NOT NULL THEN 1 ELSE 0 END) AS criados,
+          0 AS resolvidos
+        FROM blocos b
+        LEFT JOIN alerta a
+          ON a.criado_em >= b.inicio_bloco
+         AND a.criado_em < DATE_ADD(b.fim_bloco, INTERVAL 1 DAY)
+        LEFT JOIN equipamento e
+          ON e.idEquipamento = a.fkEquipamento
+         AND e.fkEmpresa = ?
+        GROUP BY b.periodo, b.ordem, b.dias
+
+        UNION ALL
+
+      SELECT
+        b.periodo,
+        b.ordem,
+        b.dias,
+        0 AS criados,
+        SUM(CASE WHEN e.idEquipamento IS NOT NULL THEN 1 ELSE 0 END) AS resolvidos
+        FROM blocos b
+        LEFT JOIN alerta a
+          ON a.resolvido_em >= b.inicio_bloco
+         AND a.resolvido_em < DATE_ADD(b.fim_bloco, INTERVAL 1 DAY)
+         AND a.criado_em >= ${inicioPeriodo}
+        LEFT JOIN equipamento e
+          ON e.idEquipamento = a.fkEquipamento
+         AND e.fkEmpresa = ?
+        GROUP BY b.periodo, b.ordem, b.dias
+      ) fluxo
+      GROUP BY periodo, ordem, dias
+      ORDER BY ordem;
+    `;
+
+    console.log("Executando a instrução SQL: \n" + blocosSql);
+    return database.executar(blocosSql, [fkEmpresa, fkEmpresa]);
   }
 
   var instrucaoSql = `
@@ -217,89 +392,82 @@ function graficoFluxo(fkEmpresa, periodo)
       SUM(resolvidos) AS resolvidos
     FROM (
       SELECT
-        ${agrupamentoCriados} AS periodo,
+        ${grupoCriados} AS periodo,
         ${ordemCriados} AS ordem,
         COUNT(*) AS criados,
         0 AS resolvidos
       FROM alerta a
       JOIN equipamento e
         ON e.idEquipamento = a.fkEquipamento
-      WHERE e.fkEmpresa = ${fkEmpresa}
-        ${filtroCriados}
+      WHERE e.fkEmpresa = ?
+        AND a.criado_em >= ${inicioPeriodo}
       GROUP BY periodo, ordem
 
       UNION ALL
 
       SELECT
-        ${agrupamentoResolvidos} AS periodo,
+        ${grupoResolvidos} AS periodo,
         ${ordemResolvidos} AS ordem,
         0 AS criados,
         COUNT(*) AS resolvidos
       FROM alerta a
       JOIN equipamento e
         ON e.idEquipamento = a.fkEquipamento
-      WHERE e.fkEmpresa = ${fkEmpresa}
+      WHERE e.fkEmpresa = ?
         AND a.resolvido_em IS NOT NULL
-        ${filtroResolvidos}
+        AND a.resolvido_em >= ${inicioPeriodo}
+        AND a.criado_em >= ${inicioPeriodo}
       GROUP BY periodo, ordem
     ) fluxo
     GROUP BY periodo, ordem
     ORDER BY ordem;
   `;
 
-  // UNION ALL -> junta os alertas criados e resolvidos na mesma base de dados
-  // DATE_FORMAT(..., '%d/%m %Hh') -> monta o rótulo do período para o gráfico
-  // SUM(criados) e SUM(resolvidos) -> soma os valores de cada período
-  // GROUP BY periodo -> consolida os alertas por período
-
-  // Exibe a query montada no terminal
+  // hoje -> horas do dia
+  // 7d -> dias
+  // 30d -> semanas
   console.log("Executando a instrução SQL: \n" + instrucaoSql);
-
-  // Executa a query no banco e retorna o resultado
-  return database.executar(instrucaoSql);
+  return database.executar(instrucaoSql, [fkEmpresa, fkEmpresa]);
 }
 
 
 
-// Função que retorna o tempo médio de resolução por componente da empresa
+// Gráfico: tempo médio de resolução por componente
 function graficoMttr(fkEmpresa, periodo)
 {
-  var filtroPeriodo = montarFiltroPeriodo(periodo, 'a.criado_em');
+  var inicioPeriodo = inicioPeriodoSql(periodo);
 
   var instrucaoSql = `
     SELECT
       c.nome AS componente,
       ROUND(AVG(TIMESTAMPDIFF(MINUTE, a.criado_em, a.resolvido_em)), 0) AS media_minutos
-    FROM alerta a
-    JOIN equipamento e
-      ON e.idEquipamento = a.fkEquipamento
+    FROM equipamento e
+    JOIN parametro_alerta p
+      ON p.fkEquipamento = e.idEquipamento
     JOIN componente c
-      ON c.idComponente = a.fkComponente
-    WHERE e.fkEmpresa = ${fkEmpresa}
-      AND a.resolvido_em IS NOT NULL
-      ${filtroPeriodo}
+      ON c.idComponente = p.fkComponente
+    LEFT JOIN alerta a
+      ON a.fkEquipamento = e.idEquipamento
+     AND a.fkComponente = p.fkComponente
+     AND a.resolvido_em IS NOT NULL
+     AND a.criado_em >= ${inicioPeriodo}
+    WHERE e.fkEmpresa = ?
     GROUP BY c.nome
-    ORDER BY media_minutos DESC;
+    ORDER BY media_minutos DESC, c.nome;
   `;
 
-  // c.nome AS componente -> agrupa o tempo médio por componente
-  // AVG(TIMESTAMPDIFF(...)) -> calcula o tempo médio de resolução em minutos
-  // resolvido_em IS NOT NULL -> considera apenas alertas já resolvidos
-  // ORDER BY media_minutos DESC -> mostra primeiro os componentes com maior tempo médio
-
-  // Exibe a query montada no terminal
+  // media_minutos -> tempo médio de resolução por componente
+  // LEFT JOIN -> mantém componentes sem alertas no período
   console.log("Executando a instrução SQL: \n" + instrucaoSql);
-
-  // Executa a query no banco e retorna o resultado
-  return database.executar(instrucaoSql);
+  return database.executar(instrucaoSql, [fkEmpresa]);
 }
 
 
 
-// Função que retorna a fila de atenção da empresa
+// Fila de atenção: alertas em aberto que estouraram o SLA
 function filaAtencao(fkEmpresa, periodo)
 {
-  var filtroPeriodo = montarFiltroPeriodo(periodo, 'a.criado_em');
+  var inicioPeriodo = inicioPeriodoSql(periodo);
 
   var instrucaoSql = `
     SELECT
@@ -317,25 +485,49 @@ function filaAtencao(fkEmpresa, periodo)
       ON emp.idEmpresa = e.fkEmpresa
     JOIN componente c
       ON c.idComponente = a.fkComponente
-    WHERE e.fkEmpresa = ${fkEmpresa}
+    WHERE e.fkEmpresa = ?
       AND a.resolvido_em IS NULL
+      AND a.criado_em >= ${inicioPeriodo}
       AND TIMESTAMPDIFF(MINUTE, a.criado_em, NOW()) > emp.sla_resolucao
-      ${filtroPeriodo}
     ORDER BY minutos_estourados DESC, a.criado_em DESC
     LIMIT 5;
   `;
 
-  // a.jira_key -> chave do alerta para identificação na fila
-  // TIMESTAMPDIFF(MINUTE, a.criado_em, NOW()) -> calcula há quanto tempo o alerta está aberto
-  // minutos_em_aberto - emp.sla_resolucao -> calcula quantos minutos passaram do SLA
-  // resolvido_em IS NULL -> retorna apenas alertas ainda em aberto
-  // ORDER BY minutos_estourados DESC -> mostra primeiro os mais atrasados
-
-  // Exibe a query montada no terminal
+  // LIMIT 5 -> mostra apenas os 5 alertas mais atrasados
   console.log("Executando a instrução SQL: \n" + instrucaoSql);
+  return database.executar(instrucaoSql, [fkEmpresa]);
+}
 
-  // Executa a query no banco e retorna o resultado
-  return database.executar(instrucaoSql);
+
+
+// Leitura do SLA atual da empresa
+function obterSlaEmpresa(idEmpresa)
+{
+  var instrucaoSql = `
+    SELECT sla_resolucao
+    FROM empresa
+    WHERE idEmpresa = ?;
+  `;
+
+  // Retorna o SLA em minutos da empresa logada
+  console.log("Executando a instrução SQL: \n" + instrucaoSql);
+  return database.executar(instrucaoSql, [idEmpresa]);
+}
+
+
+
+// Atualização do SLA da empresa
+function atualizarSlaEmpresa(idEmpresa, sla)
+{
+  var instrucaoSql = `
+    UPDATE empresa
+    SET sla_resolucao = ?
+    WHERE idEmpresa = ?;
+  `;
+
+  // Atualiza apenas a empresa da sessão
+  console.log("Executando a instrução SQL: \n" + instrucaoSql);
+  return database.executar(instrucaoSql, [sla, idEmpresa]);
 }
 
 
@@ -351,5 +543,7 @@ module.exports =
   graficoOndeEstao,
   graficoFluxo,
   graficoMttr,
-  filaAtencao
+  filaAtencao,
+  obterSlaEmpresa,
+  atualizarSlaEmpresa
 };

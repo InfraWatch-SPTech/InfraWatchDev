@@ -760,26 +760,26 @@ async function carregarMatrizDeRisco(listaServidores, usuario) {
     srv_cm = []
     srv_ca = []
     
+    // Classificacao por tercos do ranking completo. Quem tem prejuizo 0
+    // vai para "baixo" e empates usam a PRIMEIRA posicao (indexOf): antes,
+    // o laco sem break deixava o index na ULTIMA ocorrencia e empurrava
+    // todos os zeros para "alto".
+    const ordenados = [...v_prejuizo].sort((a, b) => a - b);
+    const tercos = Math.max(1, Math.floor(ordenados.length / 3));
+
     for (let i = 0; i < id.length; i++) {
 
-        let valores_ordenados = v_prejuizo.toSorted((a, b) => a - b);
-
-        let index = 0;
-
-        for (let j = 0; j < v_prejuizo.length; j++) {
-            if (valores_ordenados[j] == v_prejuizo[i]) {
-                index = j;
-            }
-        }
-
-        let totalValores = v_prejuizo.length;
-        let tercos = parseInt(totalValores / 3);
-        if (index <= tercos) {
+        if (v_prejuizo[i] <= 0) {
             prejuizo_e[i] = 1;
-        } else if (index <= (tercos * 2)) {
-            prejuizo_e[i] = 2;
         } else {
-            prejuizo_e[i] = 3;
+            const index = ordenados.indexOf(v_prejuizo[i]);
+            if (index < tercos) {
+                prejuizo_e[i] = 1;
+            } else if (index < (tercos * 2)) {
+                prejuizo_e[i] = 2;
+            } else {
+                prejuizo_e[i] = 3;
+            }
         }
 
         item = {
@@ -937,7 +937,7 @@ async function listarServidoresPorSeveridade(listaServidores) {
                                 <td class="qtd-a" style="color: var(--cor-${cor_barra})">${kans[i].length > 0 ? kans[i].join(', ') : "--"}</td>
                                 <td class="qtd-a" style="color: var(--cor-${cor_barra})">${alertas_ativos[i]}</td>
                                 <td style="color: var(--cor-${cor_barra})">${problemas}</td>
-                                <td><a href="#">ver -></a></td>
+                                <td><a href="./dashboard-alertas.html">ver -></a></td>
                             </tr>
         `
         
