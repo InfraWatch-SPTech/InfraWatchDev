@@ -13,250 +13,59 @@
 <body>
 
 <main class="container_boas_vindas">
-
-        <!-- BANNER DE BOAS-VINDAS DO USUÁRIO -->
-        <section class="banner_usuario">
-            <div class="usuario_info_principal">
-                <span class="subtitulo_boas_vindas">BEM VINDO(A) DE VOLTA AO NOSSO SISTEMA</span>
-                <h1 id="nome-usuario-dashboard">MARIANA SOARES</h1>
-                <h3 id="cargo-usuario-dashboard">Gerente de Operações de TI</h3>
+    <section class="secao_dashboards" aria-labelledby="titulo-dashboards">
+        <div class="cabecalho_dashboards">
+            <div>
+                <span class="titulo_bloco_secao">PAINEL DE MONITORAMENTO</span>
+                <h1 id="titulo-dashboards">Seus dashboards</h1>
             </div>
-            <div class="empresa_tag_box">
-                <span class="rotulo_empresa">EMPRESA</span>
-                <div class="badge_empresa" id="nome-empresa-dashboard">ITAÚ UNIBANK</div>
-            </div>
-            <div class="logo_letra_bg">
-                <span>W</span>
-            </div>
-        </section>
+            <p>Escolha uma visão para acompanhar sua infraestrutura.</p>
+        </div>
 
-        <!-- CARDS DE INFORMAÇÕES DE ACESSO RÁPIDO -->
-        <section class="secao_metricas_rapidas">
-            <span class="titulo_bloco_secao">INFORMAÇÕES DE ACESSO RÁPIDO</span>
-            <div class="grid_metricas_rapidas">
-                
-                <div class="card_metrica">
-                    <div class="icone_card_metrica azul">
-                        <i class="fa-solid fa-bell"></i>
-                    </div>
-                    <div class="conteudo_card_metrica">
-                        <span class="rotulo_card">Alertas em aberto hoje</span>
-                        <h2 class="valor_card" id="kpi-alertas-abertos">—</h2>
-                        <span class="status_tag" id="status-alertas-abertos">Carregando...</span>
-                    </div>
-                </div>
-
-                <div class="card_metrica">
-                    <div class="icone_card_metrica roxo">
-                        <i class="fa-solid fa-triangle-exclamation"></i>
-                    </div>
-                    <div class="conteudo_card_metrica">
-                        <span class="rotulo_card">Críticos abertos hoje</span>
-                        <h2 class="valor_card" id="kpi-alertas-criticos">—</h2>
-                        <span class="status_tag" id="status-alertas-criticos">Carregando...</span>
-                    </div>
-                </div>
-
-                <div class="card_metrica">
-                    <div class="icone_card_metrica roxo_escuro">
-                        <i class="fa-solid fa-clock"></i>
-                    </div>
-                    <div class="conteudo_card_metrica">
-                        <span class="rotulo_card">Alertas fora do SLA hoje</span>
-                        <h2 class="valor_card" id="kpi-alertas-sla">—</h2>
-                        <span class="status_tag" id="status-alertas-sla">Carregando...</span>
-                    </div>
-                </div>
-
-            </div>
-
-            <!-- BOTÕES DE ACESSO RÁPIDO -->
-            <div class="barra_botoes_rapidos">
-                <button class="btn_acao_rapida secundario" onclick="redirecionar('plataformas_externas')">
-                    CONECTAR PLATAFORMAS DE ALERTA
-                </button>
-                <button class="btn_acao_rapida secundario" onclick="rolarParaSecao('primeiros-passos')">
-                    VER PASSO A PASSO <i class="fa-solid fa-arrow-down"></i>
-                </button>
-            </div>
-        </section>
-
-        <section class="secao_dashboards" aria-labelledby="titulo-dashboards">
-            <div class="cabecalho_dashboards">
-                <div>
-                    <span class="titulo_bloco_secao">ACESSO DIRETO</span>
-                    <h2 id="titulo-dashboards">Dashboards</h2>
-                </div>
-                <p>Escolha uma visão para acompanhar sua infraestrutura.</p>
-            </div>
-            <div class="grid_cards_dashboards">
-                <a class="card_dashboard" href="./dash-gestao-problemas.html" data-permissoes="ALERTAS_VISUALIZAR">
-                    <span class="icone_dashboard"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i></span>
-                    <span class="conteudo_dashboard">
-                        <strong>Gestão de problemas</strong>
-                        <span>Veja servidores prioritários e alertas.</span>
-                    </span>
-                    <i class="fa-solid fa-arrow-right seta_dashboard" aria-hidden="true"></i>
-                </a>
-                <a class="card_dashboard" href="./dashboard-alertas.html" data-permissoes="ALERTAS_VISUALIZAR">
-                    <span class="icone_dashboard"><i class="fa-solid fa-bell" aria-hidden="true"></i></span>
-                    <span class="conteudo_dashboard">
-                        <strong>Dashboard de alertas</strong>
-                        <span>Acompanhe alertas abertos, fluxo e cumprimento do SLA.</span>
-                    </span>
-                    <i class="fa-solid fa-arrow-right seta_dashboard" aria-hidden="true"></i>
-                </a>
-                <a class="card_dashboard" href="./dashboard-padroes.html" data-permissoes="DASHBOARD_PADROES_VISUALIZAR,DASHBOARD_SERVIDOR_VISUALIZAR,DASHBOARD_GERAL_VISUALIZAR">
-                    <span class="icone_dashboard"><i class="fa-solid fa-chart-line" aria-hidden="true"></i></span>
-                    <span class="conteudo_dashboard">
-                        <strong>Identificação de padrões</strong>
-                        <span>Acompanhe previsibilidade, tempo e sazonalidade.</span>
-                    </span>
-                    <i class="fa-solid fa-arrow-right seta_dashboard" aria-hidden="true"></i>
-                </a>
-                <a class="card_dashboard" href="./dashboard_comportamento-servidor.html" data-permissoes="DASHBOARD_PADROES_VISUALIZAR,DASHBOARD_SERVIDOR_VISUALIZAR,DASHBOARD_GERAL_VISUALIZAR">
-                    <span class="icone_dashboard"><i class="fa-solid fa-wave-square" aria-hidden="true"></i></span>
-                    <span class="conteudo_dashboard">
-                        <strong>Comportamento do servidor</strong>
-                        <span>Explore o histórico, os padrões e o comportamento do servidor.</span>
-                    </span>
-                    <i class="fa-solid fa-arrow-right seta_dashboard" aria-hidden="true"></i>
-                </a>
-                <a class="card_dashboard" href="./dashboard-previsibilidade.html" data-permissoes="DASHBOARD_SERVIDOR_VISUALIZAR,DASHBOARD_GERAL_VISUALIZAR">
-                    <span class="icone_dashboard"><i class="fa-solid fa-chart-area" aria-hidden="true"></i></span>
-                    <span class="conteudo_dashboard">
-                        <strong>Previsibilidade e capacidade</strong>
-                        <span>Acompanhe projeções e limites críticos.</span>
-                    </span>
-                    <i class="fa-solid fa-arrow-right seta_dashboard" aria-hidden="true"></i>
-                </a>
-            </div>
-        </section>
-
-        <!-- GUIA PRIMEIROS PASSOS -->
-        <details class="container_onboarding" id="primeiros-passos">
-            <summary class="cabecalho_onboarding">
-                <span class="cabecalho_manual_texto">
-                    <span class="rotulo_secao">MANUAL DE INSTRUÇÕES</span>
-                    <span class="titulo_manual">PRIMEIROS PASSOS</span>
+        <div class="grid_cards_dashboards">
+            <a class="card_dashboard" href="./dash-gestao-problemas.html" data-permissoes="ALERTAS_VISUALIZAR">
+                <span class="icone_dashboard"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i></span>
+                <span class="conteudo_dashboard">
+                    <strong>Gestão de problemas</strong>
+                    <span>Identifique servidores prioritários e acompanhe os problemas que exigem atenção.</span>
                 </span>
-                <span class="controle_manual">Ver passo a passo <i class="fa-solid fa-chevron-down" aria-hidden="true"></i></span>
-            </summary>
-
-            <div class="caixa_onboarding_principal">
-                
-                <div class="bloco_explicativo">
-                    <h3>COMO FUNCIONA NOSSO SISTEMA?</h3>
-                    <p>O sistema InfraWatch funciona de uma forma bem simples. Para adotar a nossa solução você precisará seguir um fluxo para acessar as funcionalidades da nossa solução. Seguindo esse passo a passo você estará pronto para conseguir aderir à nossa solução da melhor forma!</p>
-                </div>
-
-                <!-- ETAPA 01 -->
-                <div class="card_etapa">
-                    <span class="etapa_numero">ETAPA 01</span>
-                    <h3 class="etapa_titulo">CONECTANDO SERVIDOR</h3>
-
-                    <div class="lista_passos">
-                        <div class="item_passo">
-                            <span class="num_passo">01.</span>
-                            <div class="conteudo_passo">
-                                <strong>CADASTRE UM SERVIDOR</strong>
-                                <p>Na área de servidores, informe os dados da máquina que deseja monitorar.</p>
-                                <div class="caixa_alerta_info">
-                                    <span class="tag_alerta_amarela">Guarde o código!</span> Ele será necessário novamente no passo 4.
-                                    <br><br>
-                                    <em><strong>O que significa esse código?</strong> O código é como uma senha do seu servidor. É ele que diz à nossa solução qual é o seu servidor e se ele realmente existe. Cada servidor tem um código único.</em>
-                                </div>
-                            </div>
-                        </div>
-
-                        <div class="item_passo">
-                            <span class="num_passo">02.</span>
-                            <div class="conteudo_passo">
-                                <strong>DEFINA OS PARÂMETROS DE ALERTA</strong>
-                                <p>Para cada componente que desejar monitorar do seu servidor defina um parâmetro (gatilho), onde quando o gatilho for atingido um alerta será gerado.</p>
-                                <span class="tag_passo_obrigatorio">Esse passo é obrigatório!</span> Você poderá alterar os valores dos parâmetros depois na aba "Servidores".
-                            </div>
-                        </div>
-
-                        <div class="item_passo">
-                            <span class="num_passo">03.</span>
-                            <div class="conteudo_passo">
-                                <strong>FAÇA O DOWNLOAD DO SCRIPT DE CAPTURA</strong>
-                                <p>Faça o download do Script de captura para recebimento dos dados do seu servidor.</p>
-                                <div class="caixa_alerta_info">
-                                    <em><strong>O que é o script de captura?</strong> O Script de captura é um arquivo python que será utilizado para capturar os dados que alimentarão a dashboard do seu servidor. Você pode baixar clicando no botão abaixo:</em>
-                                </div>
-                                <button class="btn_download_script" onclick="window.location.href='./assets/scripts/captura.py'">
-                                        <i class="fa-solid fa-download"></i> Baixar script.py
-                                </button>  
-                            </div>
-                        </div>
-
-                        <div class="item_passo">
-                            <span class="num_passo">04.</span>
-                            <div class="conteudo_passo">
-                                <strong>EXECUTE O SCRIPT.PY NO SERVIDOR</strong>
-                                <p>O arquivo que você fez download no passo anterior deve ser executado em seu servidor. Durante ele deve-se informar suas credenciais conforme as credenciais cadastradas no site.</p>
-                                <span class="tag_alerta_vermelha">Código:</span> O código cadastrado no servidor deve ser o mesmo digitado no script de captura.
-                            </div>
-                        </div>
-
-                        <div class="item_passo">
-                            <span class="num_passo">05.</span>
-                            <div class="conteudo_passo">
-                                <strong>VISUALIZE OS DADOS DO SEU SERVIDOR NA DASHBOARD</strong>
-                                <p>Pronto! Agora o monitoramento do seu servidor está configurado, liberando o acesso às dashboards e gerenciamento.</p>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- ETAPA 02 -->
-                <div class="card_etapa" id="etapa-jira">
-                    <span class="etapa_numero">ETAPA 02</span>
-                    <h3 class="etapa_titulo">CONEXÃO DE ALERTAS AUTOMÁTICOS</h3>
-
-                    <div class="caixa_alerta_aviso">
-                        <em>Antes de começar você deve ter ao menos um servidor com parâmetros configurados.</em>
-                    </div>
-
-                    <div class="lista_passos">
-                        <div class="item_passo">
-                            <span class="num_passo">01.</span>
-                            <div class="conteudo_passo">
-                                <strong>ACESSE A PLATAFORMA DE ALERTAS</strong>
-                                <p>Abra o menu lateral do site e clique em Plataforma de Alerta.</p>
-                            </div>
-                        </div>
-
-                        <div class="item_passo">
-                            <span class="num_passo">02.</span>
-                            <div class="conteudo_passo">
-                                <strong>CONEXÃO COM O JIRA</strong>
-                                <p>Para conseguir receber alertas pelo Jira você deve preencher os campos de conexão:</p>
-                                <ul class="lista_detalhes_jira">
-                                    <li><strong>Link do espaço:</strong> O endereço do seu Jira, no formato <code>https://sua-empresa.atlassian.net</code></li>
-                                    <li><strong>E-mail:</strong> O e-mail da sua conta Atlassian.</li>
-                                    <li><strong>Token de API:</strong> O passo a passo é explicado na caixa ao lado.</li>
-                                </ul>
-                                <span class="tag_seguranca">Segurança:</span> O token de API funciona como uma senha, não o compartilhe!
-                            </div>
-                        </div>
-
-                        <div class="item_passo">
-                            <span class="num_passo">03.</span>
-                            <div class="conteudo_passo">
-                                <strong>RECEBA ALERTAS AUTOMATICAMENTE</strong>
-                                <p>Pronto, sua configuração de alertas está concluída! Quando um componente atingir o parâmetro definido, a InfraWatch cria uma tarefa no Jira.</p>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-            </div>
-        </details>
-
-    </main>
+                <i class="fa-solid fa-arrow-right seta_dashboard" aria-hidden="true"></i>
+            </a>
+            <a class="card_dashboard" href="./dashboard-alertas.html" data-permissoes="ALERTAS_VISUALIZAR">
+                <span class="icone_dashboard"><i class="fa-solid fa-bell" aria-hidden="true"></i></span>
+                <span class="conteudo_dashboard">
+                    <strong>Dashboard de alertas</strong>
+                    <span>Acompanhe alertas abertos, fluxo de ocorrências e cumprimento do SLA.</span>
+                </span>
+                <i class="fa-solid fa-arrow-right seta_dashboard" aria-hidden="true"></i>
+            </a>
+            <a class="card_dashboard" href="./dashboard-padroes.html" data-permissoes="DASHBOARD_PADROES_VISUALIZAR,DASHBOARD_SERVIDOR_VISUALIZAR,DASHBOARD_GERAL_VISUALIZAR">
+                <span class="icone_dashboard"><i class="fa-solid fa-chart-line" aria-hidden="true"></i></span>
+                <span class="conteudo_dashboard">
+                    <strong>Identificação de padrões</strong>
+                    <span>Explore previsibilidade, tempo de resposta e sazonalidade.</span>
+                </span>
+                <i class="fa-solid fa-arrow-right seta_dashboard" aria-hidden="true"></i>
+            </a>
+            <a class="card_dashboard" href="./dashboard_comportamento-servidor.html" data-permissoes="DASHBOARD_PADROES_VISUALIZAR,DASHBOARD_SERVIDOR_VISUALIZAR,DASHBOARD_GERAL_VISUALIZAR">
+                <span class="icone_dashboard"><i class="fa-solid fa-wave-square" aria-hidden="true"></i></span>
+                <span class="conteudo_dashboard">
+                    <strong>Comportamento do servidor</strong>
+                    <span>Consulte o histórico, os padrões e o comportamento dos servidores.</span>
+                </span>
+                <i class="fa-solid fa-arrow-right seta_dashboard" aria-hidden="true"></i>
+            </a>
+            <a class="card_dashboard" href="./dashboard-previsibilidade.html" data-permissoes="DASHBOARD_SERVIDOR_VISUALIZAR,DASHBOARD_GERAL_VISUALIZAR">
+                <span class="icone_dashboard"><i class="fa-solid fa-chart-area" aria-hidden="true"></i></span>
+                <span class="conteudo_dashboard">
+                    <strong>Previsibilidade e capacidade</strong>
+                    <span>Acompanhe projeções de uso e identifique limites críticos.</span>
+                </span>
+                <i class="fa-solid fa-arrow-right seta_dashboard" aria-hidden="true"></i>
+            </a>
+        </div>
+    </section>
+</main>
 
     <footer>
         <div class="container_footer">
