@@ -4,15 +4,33 @@ const CAMPOS = ["summary", "status", "assignee", "description", "created", "reso
 
 async function listarIssues(req, res) {
     const { JIRA_DOMAIN, JIRA_EMAIL, JIRA_API_TOKEN, JIRA_PROJECT_KEY } = process.env;
+    const variaveisAusentes = Object.entries({
+        JIRA_DOMAIN,
+        JIRA_EMAIL,
+        JIRA_API_TOKEN,
+        JIRA_PROJECT_KEY,
+    })
+        .filter(([, valor]) => !valor)
+        .map(([nome]) => nome);
 
-    if (!JIRA_DOMAIN || !JIRA_EMAIL || !JIRA_API_TOKEN || !JIRA_PROJECT_KEY) {
-        return res.status(500).json({ erro: "Variáveis de ambiente não configuradas corretamente!" });
+    if (variaveisAusentes.length > 0) {
+        return res.status(500).json({
+            erro: "Configure as variáveis do Jira no ambiente do servidor.",
+            variaveisAusentes,
+        });
     }
 
     // Permite sobrepor a chave do projeto via ?projeto=KAN (padrão: .env)
+    const projetoInformadoNaUrl = req.query.projeto != null;
     const projeto = String(req.query.projeto ?? JIRA_PROJECT_KEY).trim();
     if (!/^[A-Za-z0-9_-]+$/.test(projeto)) {
-        return res.status(400).json({ erro: "Chave de projeto inválida!" });
+        return res
+            .status(projetoInformadoNaUrl ? 400 : 500)
+            .json({
+                erro: projetoInformadoNaUrl
+                    ? "Chave de projeto inválida na URL."
+                    : "JIRA_PROJECT_KEY inválida no ambiente do servidor.",
+            });
     }
 
     const jql = `project = "${projeto}" ORDER BY created DESC`;

@@ -9,19 +9,29 @@ function numeroJira(texto) {
 }
 
 async function receberInformacoesJira() {
-    // Código para receber maior atributo do usuário
-    try {        
+    try {
         const retornoInfosJira = await fetch(`/apiJira/listarIssues`);
+        const corpo = await retornoInfosJira.text();
+        let dados;
 
-        if (!retornoInfosJira.ok) throw new Error("HTTP " + retornoInfosJira.status); // Se a resposta não estiver certa, retorna o erro
+        try {
+            dados = corpo ? JSON.parse(corpo) : null;
+        } catch {
+            dados = null;
+        }
 
-        const retornoInfosJiraConvertido = await retornoInfosJira.json();
-        const issues = retornoInfosJiraConvertido;
+        if (!retornoInfosJira.ok) {
+            throw new Error(dados?.erro || `HTTP ${retornoInfosJira.status}`);
+        }
 
-        return issues;        
+        if (!Array.isArray(dados)) {
+            throw new Error("A resposta do Jira não contém uma lista de issues.");
+        }
 
+        return dados;
     } catch (e) {
-        console.error("Erro ao buscar issues do Jira:", e)
+        console.error("Erro ao buscar issues do Jira:", e);
+        return [];
     }
 }
 
@@ -84,6 +94,8 @@ async function receberInformacoesEquipes(usuarioLogado) {
 async function tratarInformacoesJira(idComparacao, infosJira) {
 
     let issuesJson = []
+
+    if (!Array.isArray(infosJira)) return issuesJson;
   
     for (let i = 0; i < infosJira.length; i++) {
         let descricao = infosJira[i].descricao.split('|');

@@ -9,10 +9,34 @@ var dados = null;
 var graficos = {};
 var calor = null;
 var consultaAtual = 0;
+var IDS_KPI = [
+    'kpi_componente', 'kpi_componente_tempo', 'kpi_aumento', 'kpi_aumento_valor',
+    'kpi_aumento_sub', 'kpi_horario', 'kpi_horario_dias', 'lider_dentro', 'lider_fora'
+];
+var ICONE_CARREGANDO = '<i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i>';
 
 // ---------------- Funções de apoio ----------------
 function elemento(id) { return document.getElementById(id); }
 function texto(id, valor) { elemento(id).textContent = valor; }
+
+function mostrarKpisCarregando() {
+    for (var i = 0; i < IDS_KPI.length; i++) {
+        elemento(IDS_KPI[i]).innerHTML = ICONE_CARREGANDO;
+    }
+    elemento('kpi_aumento_valor').style.color = '';
+}
+
+function limparKpisCarregando() {
+    if (dados) {
+        atualizarKpis();
+        return;
+    }
+
+    for (var i = 0; i < IDS_KPI.length; i++) {
+        texto(IDS_KPI[i], '—');
+    }
+}
+
 function nome(componente) { return dados.servidor.nomes[componente] || componente; }
 function numero(valor) { return valor.toLocaleString('pt-BR', { maximumFractionDigits: 1 }); }
 function percentual(valor) { return valor === null || valor === undefined ? 'Sem dados' : numero(valor) + '%'; }
@@ -128,6 +152,7 @@ async function carregarRelatorio(idServidor) {
 // ============================================================
 async function carregarDados() {
     var consulta = ++consultaAtual;
+    mostrarKpisCarregando();
     var solicitado = elemento('servidor').value;
     elemento('relatorio_nome').hidden = true;
     elemento('relatorio_downloads').hidden = true;
@@ -162,6 +187,7 @@ async function carregarDados() {
         if (consulta !== consultaAtual) return;
         mostrarErro('Erro ao carregar os dados: ' + erro.message);
         texto('modo_dados', dados ? 'Falha ao atualizar · dados anteriores' : 'Sem conexão com a API');
+        limparKpisCarregando();
     } finally {
         if (consulta === consultaAtual) elemento('atualizar_dados').disabled = false;
     }
@@ -192,7 +218,7 @@ function atualizarDashboard() {
 
     preencherSelect('periodo_importante', Object.keys(NOMES_CURTOS).map(function (p) { return { valor: p, texto: NOMES_CURTOS[p] + (p === 'almoco' ? ' 12h–14h' : p === 'jantar' ? ' 18h–20h' : '') + (dados.aumento[p].suficiente ? '' : ' · sem base') }; }), escolhasManuais.periodo_importante && dados.aumento[elemento('periodo_importante').value] && dados.aumento[elemento('periodo_importante').value].suficiente ? undefined : dados.padrao.periodo);
 
-    texto('modo_dados', dados.fonte === 'local' ? 'Dados locais' : 'Dados do S3');
+    texto('modo_dados', dados.fonte === 'local' ? '' : '');
     texto('fonte_texto', (dados.fonte === 'local' ? 'Gold local' : 'Gold no S3') + ' · gerada em ' +
         (dados.gerado_em ? new Date(dados.gerado_em).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : 'data não informada') +
         ' · métricas calculadas pela API.');
